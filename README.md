@@ -1,10 +1,10 @@
 # Compagnon
 
-![compagnon: a sidekick for the E16](media/compagnon-thumbnail.png)
+[![compagnon: a sidekick for the E16. Watch the intro video](media/compagnon-thumbnail.png)](https://youtu.be/AlvLZmCna_U)
 
 An unofficial app for the OXI E16, running on Charles Vestal's [e16-launcher](https://github.com/charlesvestal/e16-sdk-examples). Close to the stock firmware, made to be remote-controlled: snapshot morph, Random, presets and the looper all answer MIDI CC, and the E16 shows what you trigger.
 
-**[Online editor](https://baronlanteigne.github.io/compagnon-e16/)** · **[Download](https://github.com/baronlanteigne/compagnon-e16/releases/latest)** · GPL-3.0
+**[Intro video](https://youtu.be/AlvLZmCna_U)** · **[Online editor](https://baronlanteigne.github.io/compagnon-e16/)** · **[Download](https://github.com/baronlanteigne/compagnon-e16/releases/latest)** · GPL-3.0
 
 ## Install
 
