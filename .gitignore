@@ -1,0 +1,11 @@
+# local only
+/reference/
+/spec/
+/analysis/
+/my-scenes/
+/.claude/
+/WORKSPACE.md
+desktop.ini
+# builds
+/app/build*/
+__pycache__/

@@ -1,0 +1,2029 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compagnon editor</title>
+<!--
+  Compagnon scene editor. One file, no network: open it in Chrome or Edge
+  (file:// works), start Compagnon on the E16, and it finds the E16's USB MIDI
+  ports. ?demo runs against a simulated E16.
+
+  The scene travels as the blob of src/core/store.h (format 3) over the
+  SysEx protocol of src/core/editor.h (HELLO / READ / WRITE / COMMIT,
+  128-byte chunks, 7-in-8 packing). The script block with id e1-codec has no
+  DOM: app/test/editor_codec_test.mjs runs it in Node against the C core.
+-->
+<style>
+:root {
+  --bg: #111317; --panel: #191c21; --panel2: #21252c; --edge: #2e333b; --fg: #e4e6ea;
+  --muted: #8a919c; --acc: #4aa3ff; --ok: #46c37b; --warn: #f0a535; --bad: #ff5d5d;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; display: flex; flex-direction: column; }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--panel2); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 11px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: #4a515c; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: #1f4f80; border-color: #2c6aa8; }
+button.primary:hover:not(:disabled) { background: #245c95; }
+select, input[type=text], input[type=number] { background: var(--panel2); border: 1px solid var(--edge); border-radius: 5px; padding: 4px 6px; min-width: 0; }
+input[type=text] { font-family: var(--mono); }
+input[type=number] { width: 100%; }
+select:focus, input:focus, button:focus-visible { outline: 2px solid var(--acc); outline-offset: -1px; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); }
+
+header, #toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--edge); flex-wrap: wrap; }
+header h1 { font-size: 15px; margin: 0 6px 0 0; font-weight: 650; letter-spacing: .2px; }
+header h1 span { color: var(--muted); font-weight: 400; }
+header label { color: var(--muted); display: flex; align-items: center; gap: 5px; }
+header select { max-width: 210px; }
+.spacer { flex: 1; }
+.sep { width: 1px; align-self: stretch; background: var(--edge); margin: 0 4px; }
+.pill { border-radius: 99px; padding: 2px 10px; font-size: 12px; border: 1px solid var(--edge); }
+.pill.wait { color: var(--warn); border-color: #5a4520; }
+.pill.live { color: var(--ok); border-color: #1f5236; }
+.pill.bad { color: var(--bad); border-color: #6a2a2a; }
+.pill.demo { color: var(--acc); border-color: #234a70; }
+#dirty { color: var(--warn); font-size: 12px; }
+#progress { width: 140px; height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; }
+#progress div { height: 100%; width: 0; background: var(--acc); transition: width .08s; }
+#notice { margin: 10px 14px 0; padding: 10px 14px; border: 1px solid #5a4520; background: #2a2116; border-radius: 8px; }
+#notice h3 { margin: 0 0 4px; font-size: 13px; }
+#notice p { margin: 4px 0; }
+#notice .btns { display: flex; gap: 8px; margin-top: 8px; }
+code { font-family: var(--mono); font-size: 12px; background: var(--panel2); padding: 0 4px; border-radius: 3px; }
+
+main { flex: 1; display: grid; grid-template-columns: 260px minmax(420px, 1fr) 350px; gap: 12px; padding: 12px 14px; min-height: 0; }
+.panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 10px 12px; overflow: auto; }
+.panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 6px 0 8px; font-weight: 600; }
+.panel h2:not(:first-child) { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--edge); }
+.panel h3 { font-size: 13px; margin: 16px 0 6px; padding-top: 10px; border-top: 1px solid var(--edge); }
+.panel h3 .muted { font-weight: 400; font-size: 12px; }
+.field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 9px; min-width: 0; }
+.field > label { color: var(--muted); font-size: 12px; }
+.hint { color: var(--muted); font-size: 11.5px; }
+.hint.warnline { color: var(--warn); }
+.row { display: flex; gap: 8px; }
+.row > .field { flex: 1; }
+.check { display: flex; align-items: center; gap: 6px; margin: 2px 0; cursor: pointer; }
+.range { display: flex; align-items: center; gap: 8px; }
+.range input { flex: 1; accent-color: var(--acc); }
+.range output { font-family: var(--mono); font-size: 12px; width: 3.2em; text-align: right; color: var(--muted); }
+.preview { font-family: var(--mono); font-size: 12px; color: var(--acc); }
+
+#center { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+#tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+.tab { text-align: left; padding: 5px 8px; font-family: var(--mono); font-size: 12px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.tab b { color: var(--muted); font-weight: 400; margin-right: 4px; }
+.tab.on { background: #1d3550; border-color: var(--acc); }
+.tab.dev { box-shadow: inset 0 -2px 0 var(--ok); }
+#grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.cell { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 6px 8px; border-radius: 10px; background: var(--panel); min-width: 0; text-align: center; }
+.cell { user-select: none; }
+.cell.sel { border-color: var(--acc); background: #172638; }
+.cell.focus { outline: 1px dashed var(--acc); outline-offset: 2px; }
+.inl { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; }
+.inl input[type=number] { flex: 1; }
+button.small { padding: 3px 8px; }
+.rnpreview { font-family: var(--mono); font-size: 12px; background: var(--panel2); border: 1px solid var(--edge); border-radius: 6px; padding: 6px 8px; margin: 2px 0 8px; }
+.rnpreview .warn { color: var(--warn); font-family: system-ui, sans-serif; }
+.ring { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 3px;
+  background: conic-gradient(from 225deg, var(--c) 0 270deg, transparent 270deg 360deg); }
+.ring span { width: 36px; height: 36px; border-radius: 50%; background: var(--bg); display: grid; place-items: center; color: var(--muted); font-size: 11px; }
+.cell .lbl { font-family: var(--mono); font-size: 13px; white-space: pre; max-width: 100%; overflow: hidden; }
+.cell .lbl i { font-style: normal; color: var(--muted); }
+.cell .d { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.cell .d.off { opacity: .45; }
+.cell .tag { font-size: 10px; color: var(--acc); }
+.gridbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.colrow { display: flex; gap: 8px; align-items: flex-start; }
+.colrow input[type=color] { width: 44px; height: 44px; padding: 0; border: 1px solid var(--edge); border-radius: 6px; background: none; flex: none; }
+.swatches { display: grid; grid-template-columns: repeat(16, 14px); gap: 2px; }
+.sw { width: 14px; height: 14px; padding: 0; border: 0; border-radius: 2px; }
+details.scheme { border: 1px solid var(--edge); border-radius: 8px; padding: 6px 8px 2px; margin: 2px 0 10px; background: var(--panel2); }
+details.scheme summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.scheme input[type=color] { width: 100%; height: 28px; padding: 0; border: 1px solid var(--edge); border-radius: 5px; background: none; }
+.pstrip { display: flex; gap: 2px; margin: -4px 0 9px; }
+.pstrip span { flex: 1; height: 10px; border-radius: 2px; }
+.pvrow { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+.pvgrid { display: grid; grid-template-columns: repeat(4, 16px); gap: 4px; flex: none; }
+.pvgrid span { width: 16px; height: 16px; border-radius: 50%; }
+.pvgrid span.old { opacity: .25; }
+
+footer { border-top: 1px solid var(--edge); padding: 6px 14px; display: flex; gap: 14px; align-items: flex-start; }
+#log { list-style: none; margin: 0; padding: 0; height: 64px; overflow: auto; font-family: var(--mono); font-size: 11.5px; flex: 1; color: var(--muted); }
+#log li.err { color: var(--bad); }
+#log li.ok { color: var(--ok); }
+footer .keys { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+@media (max-width: 1100px) {
+  html, body { height: auto; }
+  main { grid-template-columns: 1fr; flex: none; }
+  .panel { overflow: visible; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Compagnon <span>editor</span></h1>
+  <span id="pill" class="pill wait">Starting…</span>
+  <span id="devState" class="muted mono"></span>
+  <div class="spacer"></div>
+  <label>In <select id="inSel"></select></label>
+  <label>Out <select id="outSel"></select></label>
+  <button id="reconnect" title="Look for the E16 again">Reconnect</button>
+</header>
+<nav id="toolbar">
+  <button id="readBtn" disabled title="Load the E16's scene into the editor">Read from E16</button>
+  <button id="sendBtn" class="primary" disabled title="Put this scene on the E16 (saved there)">Send to E16</button>
+  <span id="dirty" hidden></span>
+  <div id="progress" hidden><div></div></div>
+  <span class="sep"></span>
+  <button id="importBtn" title="A stock scene exported from the OXI App">Import .oxie16…</button>
+  <button id="openBtn" title="An .e16scene file, or scene00a.bin / scene00b.bin from the E16's drive">Open scene file…</button>
+  <button id="saveBtn">Save scene file</button>
+  <span class="sep"></span>
+  <button id="revertBtn" title="Back to the scene on the E16">Revert</button>
+  <button id="newBtn" title="A blank scene">New</button>
+  <input type="file" id="fileIn" hidden>
+</nav>
+<div id="notice" hidden></div>
+<main>
+  <section class="panel" id="scenePanel"></section>
+  <section id="center">
+    <div id="tabs"></div>
+    <div id="grid"></div>
+    <div class="gridbar">
+      <button id="copyKnob">Copy knob</button>
+      <button id="pasteKnob" disabled>Paste knob</button>
+      <span class="sep"></span>
+      <button id="copyPage">Copy page</button>
+      <button id="pastePage" disabled>Paste page</button>
+      <span class="spacer"></span>
+      <label class="check muted"><input type="checkbox" id="follow"> Follow the E16's page</label>
+    </div>
+  </section>
+  <section class="panel" id="ctlPanel"></section>
+</main>
+<footer>
+  <ul id="log"></ul>
+  <div class="keys">Arrows: knob · PgUp/PgDn: page · Ctrl/Shift+click, Ctrl+A: several knobs (Esc: one)<br>Ctrl+C / Ctrl+V: copy / paste knob (onto all selected) · Ctrl+Z: undo bulk edit / paste</div>
+</footer>
+
+<script id="e1-codec">
+/* Compagnon codec: the scene blob and file formats, the editor protocol, a
+ * client for it, a simulated device, and the .oxie16 import. No DOM.
+ * Mirrors src/core/model.h, store.h, proto.h, editor.h and
+ * tools/oxie16_to_c.py; app/test/editor_codec_test.mjs holds it to them. */
+globalThis.E1 = (() => {
+  "use strict";
+  const PAGES = 12, ENC = 16, CTLS = PAGES * ENC, LABEL = 10;
+  const T_OFF = 0, T_CC7 = 1, T_CC14 = 2, T_COUNT = 3;
+  const PUSH_NONE = 0, PUSH_SWAP = 1, PUSH_ANCHOR = 2, PUSH_COUNT = 3;
+  const DISP_127 = 0, DISP_CUSTOM = 4, DISP_COUNT = 7, ACC_ACC0 = 3, ACC_SCENE = 10, ACC_COUNT = 11;
+  const PORT_USB = 4, PORT_ALL = 7, DF_BIPOLAR = 1, UNIT_LEN = 3, VALUE_LEN = 12;
+  /* phase 6 (spec/phase6.md): special knobs, who takes part, Random, the screensaver */
+  const CF_NO_RANDOM = 1, CF_NO_SNAP = 2, SP_NONE = 0, SP_SNAP = 1, SP_RAND = 2, SP_COUNT = 3;
+  const SSAVER_DEFAULT = 10, SSAVER_MAX = 60, RND_AMT_DEFAULT = 100, RND_AMT_MAX = 200, RND_GLIDE_MAX = 50;
+  const LED_DEFAULT = 75, BG_DEFAULT = 29;
+  /* the looper (spec/looper.md) */
+  const LM_COUNT = 3, LQ_COUNT = 3, SM_COUNT = 2, LOOP_LEN_DEFAULT = 16, LOOP_LEN_MAX = 64;
+  const STIME_DEFAULT = 25, STIME_MAX = 100, BPM_DEFAULT = 1200, BPM_MIN = 400, BPM_MAX = 3000;
+  const LOOPER_DEFAULTS = { loopMode: 0, loopQuant: 0, loopLen: LOOP_LEN_DEFAULT, loopOdub: 0,
+    loopStime: STIME_DEFAULT, loopSmode: 0, bpmX10: BPM_DEFAULT };
+  const FMT = 5, PROTO = 1, ABBR = 5; /* ABBR: the OLED grid's short label (format 5) */
+  const OFF_PAGES = 32, PAGE_SIZE = 16, OFF_CTLS = 224, CTL_SIZE = 80, DEST_SIZE = 24;
+  const BLOB_SIZE = OFF_CTLS + CTLS * CTL_SIZE; /* 15584 */
+  const V1_CTL_SIZE = 48, V1_SIZE = OFF_CTLS + CTLS * V1_CTL_SIZE; /* 9440: format 1 */
+  const V2_CTL_SIZE = 64, V2_SIZE = OFF_CTLS + CTLS * V2_CTL_SIZE; /* 12512: format 2 */
+  const FILE_HDR = 20, CHUNK = 128, CHUNKS = Math.ceil(BLOB_SIZE / CHUNK);
+  const ID = [0x7D, 0x45, 0x31];
+  const CMD = {
+    PRESET_LOAD: 0x01, PRESET_STORE: 0x02, SAVE: 0x03, CAPTURE: 0x10, PLAY: 0x11, CLEAR: 0x12,
+    SNAP_STORE: 0x13, RANDOM: 0x14, RAND_AMOUNT: 0x15, MORPH: 0x16,
+    SCENE: 0x20, PAGE: 0x21, LABEL: 0x30, COLOUR: 0x31,
+    HELLO: 0x40, READ: 0x41, WRITE: 0x42, COMMIT: 0x43, STATE: 0x60, ACK: 0x70, STATE_REQ: 0x7E,
+  };
+  const ERR = { OK: 0, BAD_MSG: 1, BAD_CMD: 2, BAD_ARG: 3, NOT_YET: 4, NOT_STAGED: 5, BAD_BLOB: 6, BUSY: 7, IO: 8 };
+  const ERR_TEXT = ["ok", "malformed message", "unknown command", "bad argument", "not in this version",
+    "transfer incomplete", "scene data rejected", "busy", "file error"];
+  const NAMES = {
+    type: ["Off", "CC 7-bit", "CC 14-bit"],
+    push: ["None", "Swap Dest 1 / Dest 2", "Set to anchor"],
+    display: ["0–127", "0–100", "0–1000", "0–9999", "Custom…", "On / Off", "Raw"],
+    accel: ["Div8", "Div4", "Div2", "Acc0", "Acc1", "Acc2", "Acc3", "LSp2", "LSp4", "LSp6", "Scene"],
+    loopMode: ["No Sync", "Free Sync", "Fixed Sync"],
+    loopQuant: ["Bar", "Beat", "Phrase (4 bars)"],
+    loopSmode: ["Wrap (cross-fade)", "Tail (ramp)"],
+    special: ["None", "Snapshot (morph A ↔ B)", "Random"],
+    ports: ["none", "TRS 1", "TRS 2", "TRS 1 + 2", "USB", "USB + TRS 1", "USB + TRS 2", "All"],
+  };
+  /* knobOx src/model.js: the OXI App's colour picker */
+  const PALETTE = [
+    "954aff", "864aff", "804aff", "744aff", "6b4aff", "5f4aff", "5242ff", "4538ff", "3730ff", "3c36ff",
+    "3e3bff", "4340ff", "4242ff", "4747ff", "4d4fff", "5254ff", "5c6cff", "6682ff", "6e94ff", "78a7ff",
+    "80a8ff", "8aabff", "91adff", "99afff", "9ea9ff", "a6a7ff", "b3abff", "c0b0ff", "cdb8ff", "d7bdff",
+    "ceadff", "c39cff", "d7bdff", "ebdeff", "ffffff", "ffe8f8", "ffd9cf", "f5ffb8", "e8ffb2", "d6ffab",
+    "ddff99", "ebff87", "f3ff85", "f9ff85", "fffd82", "f5ffd9", "b5faff", "ffebff", "ffc2ff", "ffb0f7",
+    "ff9eed", "ff8ce0", "ff7ace", "ff80bd", "ff85ad", "ff69aa", "ff4da9", "ff1c1c", "ff1c1c", "ff1c1c",
+    "ff1c1c", "ff1c1c", "ff1c1c", "ff1c1c", "ff42b4", "ff42b4", "ff42b4", "ff40d2", "ff3def", "ff3dff",
+    "f23dff", "e354ff", "d969ff", "d280ff", "b175ff", "8b6bff", "8ca3ff", "4f8aff", "1281ff", "128cff",
+    "1298ff", "12a8ff", "12b4ff", "0dc6ff", "05deff", "00f2ff", "00ffea", "00ebbc", "00d68f", "00e08e",
+    "00e887", "00eb8d", "00f098", "00f59f", "00f7a5", "00faaf", "00ffb7", "00f0b4", "00e0ac", "00d4a9",
+  ];
+
+  /* For the LEDs: only hue and saturation count there (the device scales
+   * the brightest channel to the LED level), so 16 hues x 4 saturations,
+   * then white. */
+  function hsvHex(h, sat) {
+    const f = (n) => {
+      const k = (n + h / 60) % 6;
+      const v = 1 - sat * Math.max(0, Math.min(k, 4 - k, 1));
+      return Math.round(v * 255).toString(16).padStart(2, "0");
+    };
+    return f(5) + f(3) + f(1);
+  }
+  const LED_PALETTE = [];
+  for (const sat of [1, 0.75, 0.5, 0.3]) for (let i = 0; i < 16; i++) LED_PALETTE.push(hsvHex(i * 22.5, sat));
+  LED_PALETTE.push("ffffff");
+
+  /* ---- colour schemes (editor only: the scene keeps one RGB per knob) ----
+   * What a ring shows: the E16 squares each channel and scales the
+   * brightest to the LED level (ui.c ring_put), so only hue and saturation
+   * count. ledRgb = that, in screen terms (LED light ^ 1/2.2); null: black
+   * is off. */
+  function ledRgb(rgb) {
+    const top = Math.max(rgb[0], rgb[1], rgb[2]);
+    return top ? rgb.map((c) => Math.round(255 * (c / top) ** (2 / 2.2))) : null;
+  }
+  const hexRgb = (s) => { s = String(s).replace("#", ""); return [0, 2, 4].map((i) => parseInt(s.slice(i, i + 2), 16)); };
+  function rgbHsv([r, g, b]) { /* -> [hue 0-360, sat 0-1, value 0-1] */
+    const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+    const h = !d ? 0 : mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h * 60, mx ? d / mx : 0, mx / 255];
+  }
+  function hsvRgb(h, s, v = 1) {
+    h = ((h % 360) + 360) % 360;
+    const f = (n) => { const k = (n + h / 60) % 6; return Math.round(255 * v * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)))); };
+    return [f(5), f(3), f(1)];
+  }
+
+  const HARMONY = [ /* hue offsets from the base */
+    ["Complementary", [0, 180]],
+    ["Split complementary", [0, 150, 210]],
+    ["Triadic", [0, 120, 240]],
+    ["Square", [0, 90, 180, 270]],
+    ["Analogous", [-30, 0, 30]],
+  ];
+  /* Open palettes (ColorBrewer, matplotlib and Google colour maps, CSS
+   * frameworks, editor themes), their saturated colours: [name, blend by
+   * default (a colour map), colours]. */
+  const LIBRARY = [
+    ["Spectral (ColorBrewer)", 1, "9e0142 d53e4f f46d43 fdae61 fee08b e6f598 abdda4 66c2a5 3288bd 5e4fa2"],
+    ["Turbo", 1, "30123b 4145ab 4675ed 39a2fc 1bcfd4 24eca6 61fc6c a4fc3b d1e834 f3c63a fe9b2d f36315 d93806 b11901 7a0403"],
+    ["Viridis", 1, "440154 482878 3e4989 31688e 26828e 1f9e89 35b779 6ece58 b5de2b fde725"],
+    ["Plasma", 1, "0d0887 46039f 7201a8 9c179e bd3786 d8576b ed7953 fb9f3a fdca26 f0f921"],
+    ["Set1 (ColorBrewer)", 0, "e41a1c 377eb8 4daf4a 984ea3 ff7f00 ffff33 a65628 f781bf"],
+    ["Paired (ColorBrewer)", 0, "a6cee3 1f78b4 b2df8a 33a02c fb9a99 e31a1c fdbf6f ff7f00 cab2d6 6a3d9a ffff99 b15928"],
+    ["Tailwind 500", 0, "ef4444 f97316 f59e0b eab308 84cc16 22c55e 10b981 14b8a6 06b6d4 0ea5e9 3b82f6 6366f1 8b5cf6 a855f7 d946ef ec4899"],
+    ["Material 500", 0, "f44336 e91e63 9c27b0 673ab7 3f51b5 2196f3 03a9f4 00bcd4 009688 4caf50 8bc34a cddc39 ffeb3b ffc107 ff9800 ff5722"],
+    ["Flat UI", 0, "1abc9c 2ecc71 3498db 9b59b6 f1c40f e67e22 e74c3c"],
+    ["Solarized", 0, "b58900 cb4b16 dc322f d33682 6c71c4 268bd2 2aa198 859900"],
+    ["Nord", 0, "bf616a d08770 ebcb8b a3be8c b48ead 8fbcbb 88c0d0 81a1c1 5e81ac"],
+    ["Dracula", 0, "ff5555 ffb86c f1fa8c 50fa7b 8be9fd bd93f9 ff79c6"],
+    ["Gruvbox", 0, "fb4934 fe8019 fabd2f b8bb26 8ec07c 83a598 d3869b"],
+    ["Catppuccin (pastel)", 0, "f38ba8 eba0ac fab387 f9e2af a6e3a1 94e2d5 89dceb 74c7ec 89b4fa b4befe cba6f7 f5c2e7"],
+  ];
+  /* How the colours run over the 4x4 grid: a key per knob position;
+   * knobs with the same key get the same colour. */
+  const SPREAD = [
+    ["Row by row", (e) => e],
+    ["Column by column", (e) => (e % 4) * 4 + (e >> 2)],
+    ["Across: one per column", (e) => e % 4],
+    ["Down: one per row", (e) => e >> 2],
+    ["Diagonal", (e) => (e % 4) + (e >> 2)],
+  ];
+
+  function mixHue(a, b, f, long) {
+    let d = ((((b - a) % 360) + 540) % 360) - 180; /* the short way, -180..180 */
+    if (long) d += d > 0 ? -360 : 360;
+    return a + d * f;
+  }
+  function sample(stops, t, long) { /* stops: [hue, sat]; t 0-1 */
+    if (stops.length === 1) return stops[0];
+    const x = Math.min(Math.max(t, 0), 1) * (stops.length - 1), i = Math.min(Math.floor(x), stops.length - 2), f = x - i;
+    let [ha, sa] = stops[i], [hb, sb] = stops[i + 1];
+    if (sa < 0.04) ha = hb; /* a grey has no hue: take the other's */
+    else if (sb < 0.04) hb = ha;
+    return [mixHue(ha, hb, f, long), sa + (sb - sa) * f];
+  }
+  function schemeStops(o) {
+    const hs = (x) => rgbHsv(hexRgb(x));
+    if (o.mode === 0) return { stops: [hs(o.a), hs(o.b)], blend: true, long: !!o.long };
+    if (o.mode === 1) {
+      const [h, s] = hs(o.base);
+      return { stops: HARMONY[o.harmony][1].map((d) => [h + d, s]), blend: !!o.blend, long: false };
+    }
+    return { stops: LIBRARY[o.lib][2].split(" ").map(hs), blend: !!o.blend, long: false };
+  }
+  /* o: { mode 0 gradient (a, b, long) / 1 harmony (base, harmony) /
+   * 2 palette (lib); blend, spread, reverse, boost 0-1 }; es: knob
+   * positions 0-15; rot: degrees added to every hue. -> one RGB per
+   * position, brightest channel 255 (what the ring shows anyway). */
+  function scheme(o, es, rot = 0) {
+    const { stops, blend, long } = schemeStops(o);
+    const key = SPREAD[o.spread][1];
+    const keys = [...new Set(es.map(key))].sort((a, b) => a - b), m = keys.length;
+    return es.map((e) => {
+      let r = keys.indexOf(key(e));
+      if (o.reverse) r = m - 1 - r;
+      const [h, s] = blend ? sample(stops, m > 1 ? r / (m - 1) : 0, long) : stops[r % stops.length];
+      return hsvRgb(h + rot, s + (1 - s) * (o.boost || 0));
+    });
+  }
+
+  const typeMax = (t) => (t === T_CC14 ? 16383 : 127);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+
+  /* ---- the scene ---- */
+
+  function blankDest() {
+    return { type: T_OFF, channel: 0, ports: 0, number: 0, number2: 0, display: 0, min: 0, max: 127, anchor: 0,
+      dflags: 0, dispDec: 0, dispLo: 0, dispHi: 0, unit: "" };
+  }
+
+  /* e1_scene_default() */
+  function defaultScene() {
+    const s = { title: "default", accel: ACC_ACC0, txEntry: 0, txPage: 1, txPreset: 0,
+      pcChannel: 0, bcastPorts: PORT_ALL, ledLevel: LED_DEFAULT, bgLevel: BG_DEFAULT, ...LOOPER_DEFAULTS,
+      ssaver: SSAVER_DEFAULT, pages: [], ctls: [] };
+    for (let p = 0; p < PAGES; p++)
+      s.pages.push({ title: "P" + (p + 1), channel: p + 1, ports: PORT_USB, rndAmt: RND_AMT_DEFAULT, rndGlide: 0 });
+    for (let c = 0; c < CTLS; c++) {
+      const e = c % ENC, d0 = blankDest();
+      d0.type = T_CC7;
+      d0.number = e + 1;
+      s.ctls.push({ dest: [d0, blankDest()], label: "CC" + (e + 1), rgb: [0, 160, 255], push: PUSH_NONE,
+        accel: ACC_SCENE, flags: 0, label2: "", special: SP_NONE, abbr: "" });
+    }
+    return s;
+  }
+
+  /* e1_scene_sanitize(): every field into range; returns how many changed. */
+  function fixLabel(o, k, len = LABEL) {
+    const v = String(o[k] == null ? "" : o[k]);
+    let r = "", n = 0;
+    for (const ch of v) {
+      const c = ch.codePointAt(0);
+      if (c === 0 || r.length >= len) { n++; break; }
+      if (c < 32 || c > 126) { r += "?"; n++; } else r += ch;
+    }
+    o[k] = r;
+    return n;
+  }
+  function clamp8(o, k, lo, hi, fb) {
+    const v = o[k];
+    if (!Number.isInteger(v) || v < lo || v > hi) { o[k] = fb; return 1; }
+    return 0;
+  }
+  function clamp16(o, k, hi) {
+    const v = o[k];
+    if (Number.isInteger(v) && v >= 0 && v <= hi) return 0;
+    o[k] = Math.max(0, Math.min(hi, Math.round(Number(v)) || 0));
+    return 1;
+  }
+  function sanitize(s) {
+    let n = fixLabel(s, "title");
+    n += clamp8(s, "accel", 0, ACC_COUNT - 2, ACC_ACC0);
+    n += clamp8(s, "txEntry", 0, 1, 0);
+    n += clamp8(s, "txPage", 0, 1, 0);
+    n += clamp8(s, "txPreset", 0, 1, 0);
+    n += clamp8(s, "pcChannel", 0, 16, 0);
+    n += clamp8(s, "bcastPorts", 0, PORT_ALL, PORT_ALL);
+    n += clamp8(s, "ledLevel", 1, 100, LED_DEFAULT);
+    n += clamp8(s, "bgLevel", 0, 100, BG_DEFAULT);
+    n += clamp8(s, "loopMode", 0, LM_COUNT - 1, 0);
+    n += clamp8(s, "loopQuant", 0, LQ_COUNT - 1, 0);
+    n += clamp8(s, "loopLen", 1, LOOP_LEN_MAX, LOOP_LEN_DEFAULT);
+    n += clamp8(s, "loopOdub", 0, 1, 0);
+    n += clamp8(s, "loopStime", 0, STIME_MAX, STIME_DEFAULT);
+    n += clamp8(s, "loopSmode", 0, SM_COUNT - 1, 0);
+    n += clamp8(s, "bpmX10", BPM_MIN, BPM_MAX, BPM_DEFAULT);
+    n += clamp8(s, "ssaver", 0, SSAVER_MAX, SSAVER_DEFAULT);
+    for (const pg of s.pages) {
+      n += fixLabel(pg, "title");
+      n += clamp8(pg, "channel", 1, 16, 1);
+      n += clamp8(pg, "ports", 0, PORT_ALL, PORT_USB);
+      n += clamp8(pg, "rndAmt", 1, RND_AMT_MAX, RND_AMT_DEFAULT);
+      n += clamp8(pg, "rndGlide", 0, RND_GLIDE_MAX, 0);
+    }
+    for (const k of s.ctls) {
+      n += fixLabel(k, "label");
+      n += fixLabel(k, "label2");
+      n += fixLabel(k, "abbr", ABBR);
+      n += clamp8(k, "push", 0, PUSH_COUNT - 1, PUSH_NONE);
+      n += clamp8(k, "accel", 0, ACC_COUNT - 1, ACC_SCENE);
+      n += clamp8(k, "flags", 0, CF_NO_RANDOM | CF_NO_SNAP, 0);
+      n += clamp8(k, "special", 0, SP_COUNT - 1, SP_NONE);
+      if (k.special !== SP_NONE && k.push === PUSH_SWAP) { k.push = PUSH_NONE; n++; } /* one position */
+      for (let i = 0; i < 3; i++) n += clamp8(k.rgb, i, 0, 255, 0);
+      for (const x of k.dest) {
+        n += clamp8(x, "type", 0, T_COUNT - 1, T_OFF);
+        n += clamp8(x, "channel", 0, 16, 0);
+        n += clamp8(x, "ports", 0, PORT_ALL, 0);
+        n += clamp8(x, "number", 0, 127, 0);
+        n += clamp8(x, "number2", 0, 127, 0);
+        n += clamp8(x, "display", 0, DISP_COUNT - 1, 0);
+        const top = typeMax(x.type);
+        n += clamp16(x, "min", top);
+        n += clamp16(x, "max", top);
+        n += clamp16(x, "anchor", top);
+        n += clamp8(x, "dflags", 0, DF_BIPOLAR, 0);
+        n += clamp8(x, "dispDec", 0, 3, 0);
+        n += clamp8(x, "dispLo", -32768, 32767, 0);
+        n += clamp8(x, "dispHi", -32768, 32767, 0);
+        n += fixLabel(x, "unit", UNIT_LEN);
+      }
+    }
+    return n;
+  }
+
+  /* ---- the blob (store.h) ---- */
+
+  function putLabel(b, o, str, len = LABEL) {
+    const v = String(str || "");
+    for (let i = 0; i < len; i++) {
+      const c = i < v.length ? v.charCodeAt(i) : 0;
+      b[o + i] = c > 126 || (c && c < 32) ? 63 : c;
+    }
+  }
+  function getLabel(b, o, len = LABEL) {
+    let s = "";
+    for (let i = 0; i < len && b[o + i]; i++) s += String.fromCharCode(b[o + i]);
+    return s;
+  }
+  const put16 = (b, o, v) => { b[o] = v & 255; b[o + 1] = (v >> 8) & 255; };
+  const put32 = (b, o, v) => { for (let i = 0; i < 4; i++) b[o + i] = (v >>> (8 * i)) & 255; };
+  const get16 = (b, o) => b[o] | (b[o + 1] << 8);
+  const get32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+
+  function encode(s) {
+    const b = new Uint8Array(BLOB_SIZE);
+    putLabel(b, 0, s.title);
+    [s.accel, s.txEntry, s.txPage, s.txPreset, 0 /* reserved */, s.pcChannel, s.bcastPorts, s.ledLevel, s.bgLevel,
+      s.loopMode, s.loopQuant, s.loopLen, s.loopOdub, s.loopStime, s.loopSmode]
+      .forEach((v, i) => { b[10 + i] = v & 255; });
+    put16(b, 25, s.bpmX10);
+    b[27] = s.ssaver & 255;
+    s.pages.forEach((pg, p) => {
+      const o = OFF_PAGES + p * PAGE_SIZE;
+      putLabel(b, o, pg.title);
+      b[o + 10] = pg.channel & 255;
+      b[o + 11] = pg.ports & 255;
+      b[o + 12] = pg.rndAmt & 255;
+      b[o + 13] = pg.rndGlide & 255;
+    });
+    s.ctls.forEach((k, c) => {
+      const o = OFF_CTLS + c * CTL_SIZE;
+      k.dest.forEach((x, d) => {
+        const q = o + d * DEST_SIZE;
+        [x.type, x.channel, x.ports, x.number, x.number2, x.display].forEach((v, i) => { b[q + i] = v & 255; });
+        put16(b, q + 6, x.min);
+        put16(b, q + 8, x.max);
+        put16(b, q + 10, x.anchor);
+        b[q + 12] = x.dflags & 255;
+        b[q + 13] = x.dispDec & 255;
+        put16(b, q + 14, x.dispLo);
+        put16(b, q + 16, x.dispHi);
+        putLabel(b, q + 18, x.unit, UNIT_LEN);
+      });
+      putLabel(b, o + 48, k.label);
+      for (let i = 0; i < 3; i++) b[o + 58 + i] = k.rgb[i] & 255;
+      b[o + 61] = k.push & 255;
+      b[o + 62] = k.accel & 255;
+      b[o + 63] = k.flags & 255;
+      putLabel(b, o + 64, k.label2);
+      b[o + 74] = k.special & 255;
+      putLabel(b, o + 75, k.abbr, ABBR);
+    });
+    return b;
+  }
+
+  /* Formats 1-2 -> 3 (store.h): standard CC14 pairs, bipolar anchors. */
+  function convertDest(x) {
+    if (x.type === T_CC14 && x.number2 + 32 === x.number) [x.number, x.number2] = [x.number2, x.number];
+    if ((x.dflags & DF_BIPOLAR) && x.anchor === x.min) x.anchor = Math.floor((x.min + x.max + 1) / 2);
+  }
+
+  const get16s = (b, o) => (get16(b, o) << 16) >> 16;
+
+  /* Blob of format fmt (1 to 5) -> { scene, fixed } (sanitized; fixed
+   * counts the clamped fields). Formats 1-2: store.h's conversion; 1-3:
+   * phase 6's fields at their defaults, every knob in snapshots and Random;
+   * 1-4: no short labels. */
+  function decode(b, fmt = FMT) {
+    if (![1, 2, 3, 4, 5].includes(fmt)) throw new Error(`scene format ${fmt}: this editor knows formats 1 to 5`);
+    const v1 = fmt === 1, v4 = fmt >= 4, size = [V1_SIZE, V2_SIZE, BLOB_SIZE, BLOB_SIZE, BLOB_SIZE][fmt - 1];
+    const stride = [V1_CTL_SIZE, V2_CTL_SIZE, CTL_SIZE, CTL_SIZE, CTL_SIZE][fmt - 1];
+    if (!b || b.length !== size) throw new Error(`scene data is ${b ? b.length : 0} bytes, not ${size}`);
+    const s = { title: getLabel(b, 0), accel: b[10], txEntry: b[11], txPage: b[12], txPreset: b[13],
+      pcChannel: b[15], bcastPorts: b[16],
+      ledLevel: v1 ? LED_DEFAULT : b[17], bgLevel: v1 ? BG_DEFAULT : b[18],
+      /* the looper's bytes: 0 before phase 3 (length and tempo then read as their defaults) */
+      loopMode: b[19], loopQuant: b[20], loopLen: b[21] || LOOP_LEN_DEFAULT, loopOdub: b[22], loopStime: b[23],
+      loopSmode: b[24], bpmX10: get16(b, 25) || BPM_DEFAULT, ssaver: v4 ? b[27] : SSAVER_DEFAULT, pages: [], ctls: [] };
+    for (let p = 0; p < PAGES; p++) {
+      const o = OFF_PAGES + p * PAGE_SIZE;
+      s.pages.push({ title: getLabel(b, o), channel: b[o + 10], ports: b[o + 11],
+        rndAmt: v4 && b[o + 12] ? b[o + 12] : RND_AMT_DEFAULT, rndGlide: v4 ? b[o + 13] : 0 });
+    }
+    for (let c = 0; c < CTLS; c++) {
+      const o = OFF_CTLS + c * stride, dest = [];
+      for (let d = 0; d < 2; d++) {
+        const q = o + d * (v1 ? 14 : DEST_SIZE);
+        const x = { type: b[q], channel: b[q + 1], ports: b[q + 2], number: b[q + 3], number2: b[q + 4],
+          display: b[q + 5], min: get16(b, q + 6), max: get16(b, q + 8), anchor: get16(b, q + 10),
+          dflags: 0, dispDec: 0, dispLo: 0, dispHi: 0, unit: "" };
+        if (v1) {
+          if (x.display === 4) { x.display = DISP_127; x.dflags = DF_BIPOLAR; } /* format 1's bipolar */
+        } else {
+          Object.assign(x, { dflags: b[q + 12], dispDec: b[q + 13], dispLo: get16s(b, q + 14),
+            dispHi: get16s(b, q + 16), unit: getLabel(b, q + 18, UNIT_LEN) });
+        }
+        if (fmt < 3) convertDest(x);
+        dest.push(x);
+      }
+      const l = v1 ? o + 28 : o + 48; /* label, rgb, push, accel, flags */
+      s.ctls.push({ dest, label: getLabel(b, l), rgb: [b[l + 10], b[l + 11], b[l + 12]],
+        push: b[l + 13], accel: b[l + 14], flags: v4 ? b[l + 15] : 0, label2: fmt >= 3 ? getLabel(b, o + 64) : "",
+        special: v4 ? b[o + 74] : SP_NONE, abbr: fmt >= 5 ? getLabel(b, o + 75, ABBR) : "" });
+    }
+    return { scene: s, fixed: sanitize(s) };
+  }
+
+  /* e1_value_text() */
+  const divRound = (n, d) => (n >= 0 ? Math.floor((n + Math.floor(d / 2)) / d) : -Math.floor((-n + Math.floor(d / 2)) / d));
+  function fixed(v, dec, plus) {
+    const sign = v < 0 ? "-" : plus && v > 0 ? "+" : "";
+    const a = Math.abs(v), p = 10 ** dec;
+    return sign + (dec ? `${Math.floor(a / p)}.${String(a % p).padStart(dec, "0")}` : String(a));
+  }
+  function valueText(x, pos) {
+    pos = Math.max(0, Math.min(16383, pos));
+    const scale = (top) => divRound(pos * top, 16383);
+    const bip = x.dflags & DF_BIPOLAR;
+    if (x.display <= 3) {
+      const top = [127, 100, 1000, 9999][x.display];
+      return bip ? fixed(scale(top) - Math.floor((top + 1) / 2), 0, true) : String(scale(top));
+    }
+    if (x.display === DISP_CUSTOM) {
+      const v = x.dispLo + divRound((x.dispHi - x.dispLo) * pos, 16383);
+      return fixed(v, Math.min(3, x.dispDec), bip || x.dispLo < 0 || x.dispHi < 0) + (x.unit || "");
+    }
+    if (x.display === 5) return pos >= 8192 ? "on" : "off";
+    const span = x.max - x.min; /* RAW: e1_pos_to_out() */
+    return String(x.min + divRound(span * pos, 16383));
+  }
+
+  function crc32(p) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < p.length; i++) {
+      c ^= p[i];
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1));
+    }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  /* e1_file_seal(): header + blob */
+  function seal(blob, seq = 0) {
+    const f = new Uint8Array(FILE_HDR + blob.length);
+    f.set([0x45, 0x31, 0x53, 0x43]); /* "E1SC" */
+    put16(f, 4, FMT);
+    put16(f, 6, FILE_HDR);
+    put32(f, 8, seq);
+    put32(f, 12, blob.length);
+    put32(f, 16, crc32(blob));
+    f.set(blob, FILE_HDR);
+    return f;
+  }
+
+  /* e1_file_check(): -> { seq, fmt, blob } or throws */
+  function checkFile(f) {
+    if (f.length < FILE_HDR) throw new Error("too short for a scene file");
+    if (f[0] !== 0x45 || f[1] !== 0x31 || f[2] !== 0x53 || f[3] !== 0x43) throw new Error("not a scene file");
+    const hdr = get16(f, 6), blen = get32(f, 12);
+    if (hdr < FILE_HDR || hdr > f.length || blen !== f.length - hdr) throw new Error("scene file has the wrong size");
+    const blob = f.subarray(hdr);
+    if (crc32(blob) !== get32(f, 16)) throw new Error("scene file is damaged (CRC)");
+    return { seq: get32(f, 8), fmt: get16(f, 4), blob };
+  }
+
+  /* ---- the protocol (proto.h, editor.h) ---- */
+
+  function pack7(raw) {
+    const out = [];
+    for (let i = 0; i < raw.length; i += 7) {
+      const g = Math.min(7, raw.length - i);
+      let top = 0;
+      for (let j = 0; j < g; j++) top |= (raw[i + j] >> 7) << j;
+      out.push(top);
+      for (let j = 0; j < g; j++) out.push(raw[i + j] & 127);
+    }
+    return out;
+  }
+  function unpack7(enc) {
+    const out = [];
+    for (let i = 0; i < enc.length;) {
+      const top = enc[i++];
+      if (top & 0x80) return null;
+      const g = Math.min(7, enc.length - i);
+      if (g === 0) return null;
+      for (let j = 0; j < g; j++) {
+        if (enc[i + j] & 0x80) return null;
+        out.push(enc[i + j] | (((top >> j) & 1) << 7));
+      }
+      i += g;
+    }
+    return out;
+  }
+  /* A message: packed (editor commands) or plain (the rest). */
+  function sysex(cmd, raw = [], packed = true) {
+    return Uint8Array.from([0xF0, ...ID, cmd & 127, ...(packed ? pack7(raw) : raw), 0xF7]);
+  }
+  /* Ours -> { cmd, data (7-bit bytes) }, else null. */
+  function parse(m) {
+    if (!m || m.length < 6 || m[0] !== 0xF0 || m[1] !== ID[0] || m[2] !== ID[1] || m[3] !== ID[2] ||
+        m[m.length - 1] !== 0xF7) return null;
+    return { cmd: m[4], data: Array.from(m.subarray ? m.subarray(5, m.length - 1) : m.slice(5, -1)) };
+  }
+  function parseHello(r) {
+    if (!r || r.length < 18) return null;
+    return { proto: r[0], fmt: r[1] | (r[2] << 8), blobSize: r[3] | (r[4] << 8), pages: r[5], encoders: r[6],
+      labelLen: r[7], scene: r[8], unsaved: r[9],
+      name: String.fromCharCode(...r.slice(10)).replace(/\0+$/, "") };
+  }
+  const compatible = (hi) => hi.proto === PROTO && hi.fmt === FMT && hi.blobSize === BLOB_SIZE &&
+    hi.pages === PAGES && hi.encoders === ENC && hi.labelLen === LABEL;
+  const cmdName = (c) => Object.keys(CMD).find((k) => CMD[k] === c) || "0x" + c.toString(16);
+
+  function ackError(cmd, err) {
+    const e = new Error(`${cmdName(cmd)}: ${ERR_TEXT[err] || "error " + err}`);
+    e.code = err;
+    return e;
+  }
+
+  /* One request at a time (the launcher holds one incoming SysEx), each
+   * waiting for its reply or ACK. send(bytes) writes to the E16; feed every
+   * incoming SysEx to handle(). opts.onState gets STATE messages. */
+  function makeClient(send, opts = {}) {
+    let pending = null, chain = Promise.resolve(), closed = false;
+    const onState = opts.onState || (() => {});
+    function handle(bytes) {
+      const m = parse(bytes);
+      if (!m) return;
+      if (m.cmd === CMD.STATE) {
+        const d = m.data;
+        if (d.length >= 6) onState({ scene: d[0], page: d[1], preset: d[2], capture: d[3], playing: d[4], unsaved: d[5] });
+        return;
+      }
+      if (pending && pending.match(m)) {
+        const p = pending;
+        pending = null;
+        clearTimeout(p.timer);
+        p.resolve(m);
+      }
+    }
+    function once(cmd, raw, timeout, packed) {
+      return new Promise((resolve, reject) => {
+        const p = {
+          match: (m) => m.cmd === cmd || (m.cmd === CMD.ACK && m.data[0] === cmd),
+          resolve, reject,
+          timer: setTimeout(() => {
+            if (pending === p) pending = null;
+            const e = new Error(`no answer to ${cmdName(cmd)}`);
+            e.timeout = true;
+            reject(e);
+          }, timeout),
+        };
+        pending = p;
+        try { send(sysex(cmd, raw, packed)); } catch (e) { pending = null; clearTimeout(p.timer); reject(e); }
+      });
+    }
+    /* -> { err } for an ACK, { data } (unpacked) for a reply */
+    function request(cmd, raw = [], o = {}) {
+      const run = async () => {
+        const tries = o.tries || 3;
+        for (let t = 1; ; t++) {
+          if (closed) { const e = new Error("disconnected"); e.reset = true; throw e; }
+          try {
+            const m = await once(cmd, raw, o.timeout || 800, o.packed !== false);
+            if (m.cmd === CMD.ACK) {
+              const err = m.data[1];
+              if (err && !(o.okErrs || []).includes(err)) throw ackError(cmd, err);
+              return { err };
+            }
+            const data = unpack7(m.data);
+            if (!data) throw new Error(`${cmdName(cmd)}: garbled reply`);
+            return { data };
+          } catch (e) {
+            if (!e.timeout || t >= tries || closed) throw e;
+          }
+        }
+      };
+      const p = chain.then(run, run);
+      chain = p.catch(() => {});
+      return p;
+    }
+    function reset(why) {
+      closed = true;
+      if (pending) {
+        const p = pending;
+        pending = null;
+        clearTimeout(p.timer);
+        const e = new Error(why || "reset");
+        e.reset = true;
+        p.reject(e);
+      }
+    }
+    return { handle, request, reset };
+  }
+
+  async function hello(c) {
+    const r = await c.request(CMD.HELLO, [], { tries: 1, timeout: 700 });
+    const hi = r.data && parseHello(r.data);
+    if (!hi) throw new Error("HELLO: unexpected reply");
+    return hi;
+  }
+  async function readBlob(c, progress) {
+    const blob = new Uint8Array(BLOB_SIZE);
+    for (let i = 0; i < CHUNKS; i++) {
+      const off = i * CHUNK, len = Math.min(CHUNK, BLOB_SIZE - off);
+      const r = await c.request(CMD.READ, [off & 255, off >> 8, len]);
+      if (!r.data || r.data.length !== 2 + len || (r.data[0] | (r.data[1] << 8)) !== off)
+        throw new Error(`READ ${off}: unexpected reply`);
+      blob.set(r.data.slice(2), off);
+      if (progress) progress(i + 1, CHUNKS);
+    }
+    return blob;
+  }
+  /* Writes every chunk, then COMMIT. Returns the COMMIT's code: OK (live
+   * and saved), BUSY (live, the E16 saves it shortly) or IO (live, the save
+   * failed). Throws on anything else. */
+  async function writeBlob(c, blob, progress) {
+    if (blob.length !== BLOB_SIZE) throw new Error("wrong blob size");
+    for (let i = 0; i < CHUNKS; i++) {
+      const off = i * CHUNK, len = Math.min(CHUNK, BLOB_SIZE - off);
+      await c.request(CMD.WRITE, [off & 255, off >> 8, ...blob.subarray(off, off + len)]);
+      if (progress) progress(i + 1, CHUNKS + 1);
+    }
+    const r = await c.request(CMD.COMMIT, [], { timeout: 5000, tries: 1, okErrs: [ERR.BUSY, ERR.IO] });
+    if (progress) progress(CHUNKS + 1, CHUNKS + 1);
+    return r.err;
+  }
+  const stateReq = (c) => c.request(CMD.STATE_REQ, [], { packed: false });
+
+  /* A simulated E16 running Compagnon: editor.c's rules, for ?demo and tests. */
+  function simDevice(scene) {
+    let live = encode(scene), buf = new Uint8Array(BLOB_SIZE), state = "stale", unsaved = 0, page = 0;
+    const staged = new Uint8Array(CHUNKS);
+    const ack = (cmd, err) => sysex(CMD.ACK, [cmd, err], false);
+    const stateMsg = () => sysex(CMD.STATE, [0, page, 0x7F, 0, 0, unsaved], false);
+    function receive(bytes) {
+      const m = parse(bytes);
+      if (!m) return [];
+      const cmd = m.cmd;
+      if (cmd >= CMD.HELLO && cmd <= CMD.COMMIT) {
+        const raw = m.data.length ? unpack7(m.data) : [];
+        if (!raw) return [ack(cmd, ERR.BAD_MSG)];
+        if (cmd === CMD.HELLO)
+          return [sysex(CMD.HELLO, [PROTO, FMT & 255, FMT >> 8, BLOB_SIZE & 255, BLOB_SIZE >> 8, PAGES, ENC, LABEL, 0, unsaved,
+            ..."compagnon".split("").map((ch) => ch.charCodeAt(0))])];
+        if (cmd === CMD.READ) {
+          if (raw.length !== 3) return [ack(cmd, ERR.BAD_MSG)];
+          const off = raw[0] | (raw[1] << 8), len = raw[2];
+          if (len < 1 || len > CHUNK || off + len > BLOB_SIZE) return [ack(cmd, ERR.BAD_ARG)];
+          if (state !== "current") { buf = live.slice(); state = "current"; }
+          return [sysex(CMD.READ, [raw[0], raw[1], ...buf.subarray(off, off + len)])];
+        }
+        if (cmd === CMD.WRITE) {
+          if (raw.length < 3) return [ack(cmd, ERR.BAD_MSG)];
+          const off = raw[0] | (raw[1] << 8), len = raw.length - 2, want = Math.min(CHUNK, BLOB_SIZE - off);
+          if (off % CHUNK || off >= BLOB_SIZE || len !== want) return [ack(cmd, ERR.BAD_ARG)];
+          if (state !== "staging") { staged.fill(0); state = "staging"; }
+          buf.set(raw.slice(2), off);
+          staged[off / CHUNK] = 1;
+          return [ack(cmd, ERR.OK)];
+        }
+        /* COMMIT */
+        if (state !== "staging" || staged.includes(0)) return [ack(cmd, ERR.NOT_STAGED)];
+        state = "stale";
+        try { live = encode(decode(buf).scene); } catch { return [ack(cmd, ERR.BAD_BLOB)]; }
+        unsaved = 0;
+        return [ack(cmd, ERR.OK), stateMsg()];
+      }
+      if (cmd === CMD.STATE_REQ) return [ack(cmd, ERR.OK), stateMsg()];
+      if (cmd === CMD.SAVE) { unsaved = 0; return [ack(cmd, ERR.OK)]; }
+      if (cmd === CMD.PAGE) {
+        if (m.data.length !== 1 || m.data[0] >= PAGES) return [ack(cmd, ERR.BAD_ARG)];
+        page = m.data[0];
+        return [ack(cmd, ERR.OK), stateMsg()];
+      }
+      return [ack(cmd, cmd === CMD.SCENE || cmd === CMD.LABEL || cmd === CMD.COLOUR ? ERR.OK : ERR.NOT_YET)];
+    }
+    return { receive, blob: () => live.slice(), setPage(p) { page = p; return stateMsg(); } };
+  }
+
+  /* ---- .oxie16 import: tools/oxie16_to_c.py, line for line ---- */
+
+  const OX_PORTS = { 0: 7, 1: 1, 2: 2, 3: 4, 4: 4, 5: 4, 6: 0, 13: 7, 14: 3, 12: 0, 15: 0 };
+  const OX_ACCEL = { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 6, 8: 7, 9: 8, 10: 9, 14: 10 };
+  const OX_DISPLAY = { 0: 0, 1: 0, 2: 1, 3: 2, 4: 0, 8: 3, 10: 0, 11: 3, 12: 0 }; /* 4: bipolar, below */
+  const has = (o, k) => o != null && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
+  const get = (o, k, d) => (has(o, k) ? o[k] : d);
+  const look = (t, k, d) => (Number.isInteger(k) && has(t, k) ? t[k] : d);
+  function oxStr(v) {
+    let r = "";
+    for (const ch of String(v == null ? "" : v)) {
+      if (r.length >= LABEL) break;
+      const c = ch.codePointAt(0);
+      r += c >= 32 && c < 127 ? ch : "?";
+    }
+    return r;
+  }
+  function oxRgb(idx) {
+    const hx = Number.isInteger(idx) && idx >= 0 && idx < PALETTE.length ? PALETTE[idx] : "f2f2f2";
+    return [0, 2, 4].map((i) => parseInt(hx.slice(i, i + 2), 16));
+  }
+  function fromOxie16(sc, name = "scene", pcChannel = 0) {
+    const notes = [];
+    function dest(a, where) {
+      const t = get(a, "type", 0);
+      let type, num2 = 0, top;
+      let num = get(a, "nr1", 0) & 127;
+      if (t === 3) { type = T_CC7; top = 127; }
+      else if (t === 4) { /* standard pair: the lower CC is the MSB (oxie16_to_c.py) */
+        type = T_CC14; top = 16383;
+        num2 = get(a, "nr2", 0) & 127;
+        if (num2 < num) [num, num2] = [num2, num];
+      }
+      else {
+        if (t !== 0) notes.push(`${where}: turn type ${t} -> Off`);
+        return blankDest();
+      }
+      const clamp = (v) => Math.max(0, Math.min(top, Math.trunc(Number(v))));
+      const disp = get(a, "display", 10), bip = disp === 4;
+      const min = clamp(get(a, "lower", 0)), max = clamp(get(a, "upper", top));
+      let anchor = clamp(get(a, "defaultValue", 0));
+      if (bip && anchor === min) anchor = Math.floor((min + max + 1) / 2);
+      return { type, channel: get(a, "channel", 0), ports: look(OX_PORTS, get(a, "output", 12), 0),
+        number: num, number2: num2, display: look(OX_DISPLAY, disp, 0), min, max, anchor,
+        dflags: bip ? DF_BIPOLAR : 0, dispDec: 0, dispLo: 0, dispHi: 0, unit: "" };
+    }
+    const acc = look(OX_ACCEL, get(sc, "acceleration", 3), 3);
+    const s = { title: oxStr(get(sc, "title", name)), accel: acc === 10 ? 3 : acc,
+      txEntry: get(sc, "transmitOnSceneEntry", 0) ? 1 : 0, txPage: get(sc, "transmitOnPageSwitch", 0) ? 1 : 0,
+      txPreset: get(sc, "transmitOnPresetLoad", 0) ? 1 : 0, pcChannel,
+      ledLevel: LED_DEFAULT, bgLevel: BG_DEFAULT, ...LOOPER_DEFAULTS, ssaver: SSAVER_DEFAULT,
+      bcastPorts: JSON.stringify(get(sc, "code", {})).includes("knobOxPages") ? 7 : 0, pages: [], ctls: [] };
+    const pages = Array.isArray(sc.pages) ? sc.pages : [];
+    let nav = 0;
+    for (let p = 0; p < PAGES; p++) {
+      const pg = p < pages.length ? pages[p] : {};
+      s.pages.push({ title: oxStr(get(pg, "title", "P." + (p + 1))), channel: get(pg, "channel", p + 1) || 1,
+        ports: look(OX_PORTS, get(pg, "output", 0), 7) || 7, rndAmt: RND_AMT_DEFAULT, rndGlide: 0 });
+    }
+    for (let p = 0; p < PAGES; p++) {
+      const encs = p < pages.length ? get(pages[p], "encoders", []) : [];
+      for (let e = 0; e < ENC; e++) {
+        const en = e < encs.length ? encs[e] : {}, where = `P${p + 1} K${e + 1}`;
+        const ta0 = get(en, "turn_actions", [{}, {}]), ta = Array.isArray(ta0) ? ta0 : [];
+        const push = get(get(en, "push_action", {}), "type", 0);
+        let pa = PUSH_NONE;
+        if (push === 4) pa = PUSH_ANCHOR;
+        else if (push === 6) nav++;
+        else if (push !== 0) notes.push(`${where}: push type ${push} -> none`);
+        const mode = ta.length ? get(ta[0], "mode", 14) : 14;
+        const label = oxStr(get(en, "name", "") || get(en, "abbr", "") || ""), abbr = oxStr(get(en, "abbr", "")).slice(0, ABBR);
+        s.ctls.push({ dest: [dest(ta.length > 0 ? ta[0] : {}, where + " d1"), dest(ta.length > 1 ? ta[1] : {}, where + " d2")],
+          label, rgb: oxRgb(get(en, "color", 0)), push: pa,
+          accel: look(OX_ACCEL, mode, 10), flags: 0, label2: "", special: SP_NONE,
+          abbr: abbr !== label.slice(0, ABBR) ? abbr : "" }); /* stock's abbreviation, if it differs */
+      }
+    }
+    if (nav) notes.push(`${nav} Navigation pushes dropped (page picking is the Shift tap)`);
+    return { scene: s, notes };
+  }
+
+  return {
+    PAGES, ENC, CTLS, LABEL, ABBR, T_OFF, T_CC7, T_CC14, PUSH_NONE, PUSH_SWAP, PUSH_ANCHOR, ACC_SCENE,
+    CF_NO_RANDOM, CF_NO_SNAP, SP_NONE, SP_SNAP, SP_RAND, SSAVER_DEFAULT, SSAVER_MAX, RND_AMT_DEFAULT, RND_AMT_MAX,
+    RND_GLIDE_MAX,
+    DISP_CUSTOM, DF_BIPOLAR, UNIT_LEN, LED_DEFAULT, BG_DEFAULT, LOOPER_DEFAULTS, LOOP_LEN_MAX, STIME_MAX,
+    BPM_MIN, BPM_MAX,
+    PORT_ALL, FMT, PROTO, BLOB_SIZE, V1_SIZE, V2_SIZE, FILE_HDR, CHUNK, CHUNKS, CMD, ERR, ERR_TEXT, NAMES, PALETTE, LED_PALETTE,
+    ledRgb, hexRgb, rgbHsv, hsvRgb, HARMONY, LIBRARY, SPREAD, scheme,
+    typeMax, clone, blankDest, defaultScene, sanitize, encode, decode, valueText, crc32, seal, checkFile,
+    pack7, unpack7, sysex, parse, parseHello, compatible, makeClient, hello, readBlob, writeBlob, stateReq,
+    simDevice, fromOxie16,
+  };
+})();
+</script>
+
+<script>
+(() => {
+  "use strict";
+  const X = globalThis.E1, N = X.NAMES;
+  const $ = (id) => document.getElementById(id);
+  const DEMO = new URLSearchParams(location.search).has("demo");
+
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    let value;
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === "value") value = v;
+      else if (k.startsWith("on")) e[k] = v;
+      else if (k === "class") e.className = v;
+      else if (k === "style") e.style.cssText = v;
+      else e.setAttribute(k, v === true ? "" : v);
+    }
+    for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
+    if (value !== undefined) e.value = value;
+    return e;
+  }
+  const ls = { /* keys keep the old "e16ctl." prefix, so saved ports and schemes stay */
+    get(k, d) { try { const v = localStorage.getItem("e16ctl." + k); return v === null ? d : v; } catch { return d; } },
+    set(k, v) { try { if (v === null) localStorage.removeItem("e16ctl." + k); else localStorage.setItem("e16ctl." + k, v); } catch { /* private mode */ } },
+  };
+  const b64e = (u8) => { let s = ""; for (const b of u8) s += String.fromCharCode(b); return btoa(s); };
+  const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+  const hex = (rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
+  const rgbOf = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
+  /* a colour as the ring shows it (black = off: a dark track) */
+  const ledHex = (rgb) => { const l = X.ledRgb(rgb); return l ? hex(l) : "#2b2f36"; };
+  const range = (n) => Array.from({ length: n }, (_, i) => i);
+  const cleanLabel = (s, len = X.LABEL) => s.replace(/[^\x20-\x7E]/g, "").slice(0, len);
+
+  /* ---- state ---- */
+  const S = {
+    scene: null,
+    base: null,    /* the blob last read from or sent to the E16 */
+    page: 0, sel: 0, clip: null, pageClip: null,
+    multi: new Set([0]), anchor: 0, /* selected knob positions; 2+ = bulk edit */
+    follow: ls.get("follow", "1") === "1",
+    busy: false, hello: null, dev: null,
+  };
+  /* drafts from an older editor are an older format: convert (format 3
+   * drafts are the size of format 4's and carry no "draftFmt") */
+  const draftFmt = Number(ls.get("draftFmt", "3")) || 3;
+  const anyFmt = (b) => X.decode(b, b.length === X.V1_SIZE ? 1 : b.length === X.V2_SIZE ? 2 : draftFmt).scene;
+  try { const d = ls.get("draft", null); if (d) S.scene = anyFmt(b64d(d)); } catch { /* stale draft */ }
+  try { const b = ls.get("base", null); if (b) S.base = X.encode(anyFmt(b64d(b))); } catch { /* ignore */ }
+  if (!S.scene) S.scene = X.defaultScene();
+  const ci = () => S.page * X.ENC + S.sel;
+  const dirty = () => !S.base || !same(X.encode(S.scene), S.base);
+
+  /* ---- log, notice, status ---- */
+  function log(msg, kind) {
+    const li = h("li", { class: kind === true ? "err" : kind || "" }, new Date().toLocaleTimeString() + "  " + msg);
+    const ul = $("log");
+    ul.append(li);
+    while (ul.children.length > 200) ul.firstChild.remove();
+    ul.scrollTop = ul.scrollHeight;
+  }
+  function notice(title, html, buttons) {
+    const n = $("notice");
+    if (!title) { n.hidden = true; n.textContent = ""; return; }
+    n.replaceChildren(h("h3", {}, title));
+    n.insertAdjacentHTML("beforeend", html);
+    if (buttons) n.append(h("div", { class: "btns" }, buttons.map(([t, f]) => h("button", { onclick: f }, t))));
+    n.hidden = false;
+  }
+  function setPill(kind, text) { const p = $("pill"); p.className = "pill " + kind; p.textContent = text; }
+  function progress(i, n) {
+    const p = $("progress");
+    p.hidden = i >= n;
+    p.firstChild.style.width = (100 * i / n).toFixed(1) + "%";
+  }
+  function updateButtons() {
+    const live = !!(client && S.hello);
+    $("readBtn").disabled = !live || S.busy;
+    $("sendBtn").disabled = !live || S.busy;
+    $("revertBtn").disabled = !S.base || S.busy || !dirty();
+    $("pasteKnob").disabled = !S.clip;
+    $("pastePage").disabled = !S.pageClip;
+  }
+  function updateDirty() {
+    const d = $("dirty");
+    d.hidden = !dirty();
+    d.textContent = S.base ? "● edited, not sent" : "● not on the E16 yet";
+    updateButtons();
+  }
+  let draftTimer = 0;
+  function saveDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      ls.set("draft", b64e(X.encode(S.scene)));
+      ls.set("draftFmt", String(X.FMT));
+      ls.set("base", S.base ? b64e(S.base) : null);
+    }, 250);
+  }
+  function changed() { renderTabs(); renderGrid(); updateDirty(); saveDraft(); }
+
+  /* ---- form bits ---- */
+  function field(label, input, hint) {
+    return h("div", { class: "field" }, h("label", {}, label), input, hint ? h("div", { class: "hint" }, hint) : null);
+  }
+  const row = (...f) => h("div", { class: "row" }, f);
+  /* a panel's contents: null / false skipped, as h() does (replaceChildren would write "null") */
+  const fillPanel = (id, ...kids) => $(id).replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+  function sel(options, value, set) {
+    const e = h("select", { value: String(value) }, options.map(([v, t]) => h("option", { value: String(v) }, t)));
+    e.onchange = () => set(Number(e.value));
+    return e;
+  }
+  function txt(value, set, len = X.LABEL) {
+    const e = h("input", { type: "text", maxlength: len, spellcheck: "false", autocomplete: "off", value });
+    e.oninput = () => {
+      const c = cleanLabel(e.value, len);
+      if (c !== e.value) e.value = c;
+      set(c);
+    };
+    return e;
+  }
+  function num(value, lo, hi, set) {
+    const e = h("input", { type: "number", min: lo, max: hi, step: 1, value });
+    const take = (final) => {
+      let v = Math.round(Number(e.value));
+      if (e.value === "" || !Number.isFinite(v)) { if (final) e.value = value; return; }
+      v = Math.max(lo, Math.min(hi, v));
+      if (final) e.value = v;
+      value = v;
+      set(v);
+    };
+    e.oninput = () => take(false);
+    e.onchange = () => take(true);
+    return e;
+  }
+  function chk(text, value, set) {
+    const e = h("input", { type: "checkbox" });
+    e.checked = !!value;
+    e.onchange = () => set(e.checked ? 1 : 0);
+    return h("label", { class: "check" }, e, text);
+  }
+  function slider(value, lo, hi, set) {
+    const e = h("input", { type: "range", min: lo, max: hi, step: 1, value });
+    const out = h("output", {}, value + "%");
+    e.oninput = () => { out.textContent = e.value + "%"; set(Number(e.value)); };
+    return h("div", { class: "range" }, e, out);
+  }
+  const chOpts = range(16).map((i) => [i + 1, "Channel " + (i + 1)]);
+
+  /* ---- panels ---- */
+  function renderScene() {
+    const s = S.scene, pg = s.pages[S.page];
+    fillPanel("scenePanel",
+      h("h2", {}, "Scene"),
+      field("Title", txt(s.title, (v) => { s.title = v; changed(); })),
+      field("Encoder mode", sel(N.accel.slice(0, 10).map((t, i) => [i, t]), s.accel,
+        (v) => { s.accel = v; changed(); renderControl(); }), "For knobs set to “Scene”."),
+      h("div", { class: "field" }, h("label", {}, "Auto transmit"),
+        chk("on scene entry", s.txEntry, (v) => { s.txEntry = v; changed(); }),
+        chk("on page switch", s.txPage, (v) => { s.txPage = v; changed(); }),
+        chk("on preset load", s.txPreset, (v) => { s.txPreset = v; changed(); })),
+      field("Control channel", sel([[0, "Off"], ...chOpts], s.pcChannel,
+        (v) => { s.pcChannel = v; changed(); renderControl(); }),
+        "On this channel: Program Change picks the page, Bank Select (CC 0) the scene, CC 109 / 110 / 111 " +
+        "toggle capture / play and clear the loops, CC 102 / 103 store snapshot A / B, 108 fires Random, " +
+        "114 / 115 move the morph, 116 / 117 held = the Snapshot / Random knob held (tap knobs in / out). " +
+        "CC 102–117 here are commands, never knob feedback."),
+      field("Page broadcast", sel(N.ports.map((t, i) => [i, i ? t : "Off"]), s.bcastPorts,
+        (v) => { s.bcastPorts = v; changed(); }), "Sends F0 7D 01 ‹page› F7 on page changes, like stock's knobOxPages."),
+      field("LED brightness", slider(s.ledLevel, 1, 100, (v) => { s.ledLevel = v; changed(); }),
+        "The lit part of the rings. Perceptual: 50% looks about half as bright."),
+      field("Background", slider(s.bgLevel, 0, 100, (v) => { s.bgLevel = v; changed(); }),
+        "The unlit part of the rings, relative to the brightness above. Lower = more contrast; 0 = off."),
+      field("Screensaver (minutes)", num(s.ssaver, 0, X.SSAVER_MAX, (v) => { s.ssaver = v; changed(); }),
+        "An ouroboros on the OLED after this long untouched (1–60); 0 = off. Any knob or Shift wakes it."),
+      ...looperFields(s),
+      h("h2", {}, `Page ${S.page + 1}`),
+      field("Title", txt(pg.title, (v) => { pg.title = v; changed(); })),
+      row(field("Channel", sel(chOpts, pg.channel, (v) => { pg.channel = v; changed(); renderControl(); })),
+        field("Ports", sel(N.ports.map((t, i) => [i, t]), pg.ports, (v) => { pg.ports = v; changed(); renderControl(); }))),
+      h("div", { class: "hint" }, "Knobs set to “Page's” use these."),
+      row(field("Random amount (%)", num(pg.rndAmt, 1, X.RND_AMT_MAX, (v) => { pg.rndAmt = v; changed(); })),
+        field("Random glide (s)", glideIn(pg))),
+      h("div", { class: "hint" }, "Random moves each knob in it up to ± this % of half its range (200 % = anywhere); " +
+        "glide ramps there, 0 = jump. The page's Random knob sets the amount too (hold it + turn: the glide)."));
+  }
+
+  /* Random's glide: 0-5 s in 0.1 s steps (stored in tenths) */
+  function glideIn(pg) {
+    const e = h("input", { type: "number", min: 0, max: X.RND_GLIDE_MAX / 10, step: 0.1, value: (pg.rndGlide / 10).toFixed(1) });
+    e.onchange = () => {
+      const v = Math.max(0, Math.min(X.RND_GLIDE_MAX, Math.round(Number(e.value) * 10) || 0));
+      e.value = (v / 10).toFixed(1);
+      pg.rndGlide = v;
+      changed();
+    };
+    return e;
+  }
+
+  /* a dest on the control channel's command CCs (spec/midi-control.md) */
+  function ctlChannelClash(x, pg) {
+    const cch = S.scene.pcChannel;
+    if (!cch || x.type === X.T_OFF || (x.channel || pg.channel) !== cch) return false;
+    const nums = x.type === X.T_CC14 ? [x.number, x.number2] : [x.number];
+    return nums.some((n) => n >= 102 && n <= 117);
+  }
+
+  /* the scene's looper settings (spec/looper.md); also on the E16's Hold menu (Shift held) */
+  function looperFields(s) {
+    const mode = s.loopMode, q = s.loopQuant;
+    const lenOpts = range(X.LOOP_LEN_MAX).map((i) => {
+      const b = i + 1, bars = Math.floor(b / 4), beats = b % 4;
+      return [b, (bars ? `${bars} bar${bars > 1 ? "s" : ""}` : "") + (bars && beats ? " + " : "") +
+        (beats ? `${beats} beat${beats > 1 ? "s" : ""}` : "")];
+    });
+    const quantOpts = mode === 1 ? [[0, N.loopQuant[0]], [1, N.loopQuant[1]]]
+      : mode === 2 ? [[0, N.loopQuant[0]], [2, N.loopQuant[2]]] : null;
+    const quantVal = quantOpts && quantOpts.some(([v]) => v === q) ? q : 0;
+    const stime = h("input", { type: "number", min: 0, max: X.STIME_MAX / 100, step: 0.01, value: (s.loopStime / 100).toFixed(2) });
+    stime.onchange = () => {
+      const v = Math.max(0, Math.min(X.STIME_MAX, Math.round(Number(stime.value) * 100) || 0));
+      stime.value = (v / 100).toFixed(2);
+      s.loopStime = v;
+      changed();
+    };
+    const bpm = h("input", { type: "number", min: X.BPM_MIN / 10, max: X.BPM_MAX / 10, step: 0.1, value: (s.bpmX10 / 10).toFixed(1) });
+    bpm.onchange = () => {
+      const v = Math.max(X.BPM_MIN, Math.min(X.BPM_MAX, Math.round(Number(bpm.value) * 10) || 1200));
+      bpm.value = (v / 10).toFixed(1);
+      s.bpmX10 = v;
+      changed();
+    };
+    return [
+      h("h2", {}, "Looper"),
+      row(field("Rec mode", sel(N.loopMode.map((t, i) => [i, t]), mode, (v) => { s.loopMode = v; changed(); renderScene(); })),
+        quantOpts ? field("Quantize", sel(quantOpts, quantVal, (v) => { s.loopQuant = v; changed(); })) : null),
+      mode === 2 ? row(field("Length", sel(lenOpts, s.loopLen, (v) => { s.loopLen = v; changed(); })),
+        h("div", { class: "field" }, h("label", {}, "Overdub"), chk("keep recording over the loop", s.loopOdub,
+          (v) => { s.loopOdub = v; changed(); }))) : null,
+      h("div", { class: "hint" }, [
+        "No Sync: plays back exactly as recorded.",
+        "Free Sync: starts on the next bar / beat, the end rounds to the nearest one.",
+        "Fixed Sync: counts in to the next bar / phrase, records the set length.",
+      ][mode]),
+      row(field("Smoothing (s)", stime), field("Smoothing mode", sel(N.loopSmode.map((t, i) => [i, t]), s.loopSmode,
+        (v) => { s.loopSmode = v; changed(); }))),
+      h("div", { class: "hint" }, "At the loop point; 0 = off. Wrap fades end and start to meet halfway; Tail ramps the end to the start value."),
+      field("Tempo (BPM)", bpm, "The internal clock, 40–300. A MIDI clock on USB or TRS in overrides it."),
+    ];
+  }
+
+  function renderTabs() {
+    const devPage = S.dev ? S.dev.page : -1;
+    $("tabs").replaceChildren(...range(X.PAGES).map((p) => h("button", {
+      class: "tab" + (p === S.page ? " on" : "") + (p === devPage ? " dev" : ""),
+      title: p === devPage ? "The E16 is on this page" : null,
+      onclick: () => setPage(p),
+    }, h("b", {}, String(p + 1)), S.scene.pages[p].title || " ")));
+  }
+
+  function destText(x, pg) {
+    if (!x.type) return "—";
+    const ch = x.channel || pg.channel;
+    const n = x.type === X.T_CC14 ? `CC${x.number}/${x.number2}` : `CC${x.number}`;
+    return `${n} · ch${ch}${x.channel ? "" : "ᵖ"}${x.dflags & X.DF_BIPOLAR ? " ±" : ""}`;
+  }
+  function renderGrid() {
+    const pg = S.scene.pages[S.page], bulk = multi();
+    $("grid").replaceChildren(...range(X.ENC).map((e) => {
+      const k = S.scene.ctls[S.page * X.ENC + e], sp = k.special;
+      const out = [k.flags & X.CF_NO_SNAP ? "snap" : "", k.flags & X.CF_NO_RANDOM ? "rnd" : ""].filter(Boolean);
+      const tag = sp === X.SP_SNAP ? "snapshot knob" : sp === X.SP_RAND ? "random knob"
+        : [k.push === X.PUSH_SWAP ? "push: swap" : k.push === X.PUSH_ANCHOR ? "push: anchor" : "",
+          out.length ? "not in " + out.join(" / ") : ""].filter(Boolean).join(" · ") || " ";
+      const on = bulk ? S.multi.has(e) : e === S.sel;
+      return h("button", { class: "cell" + (on ? " sel" : "") + (bulk && e === S.sel ? " focus" : ""), "data-e": e,
+        onclick: (ev) => select(e, ev) },
+        h("div", { class: "ring", style: `--c: ${ledHex(k.rgb)}`, title: "As the LEDs show it: only hue and saturation count" },
+          h("span", {}, String(e + 1))),
+        k.abbr
+          ? h("div", { class: "lbl", title: `The OLED grid shows the short label “${k.abbr}”` }, k.abbr, h("i", {}, " " + k.label))
+          : h("div", { class: "lbl", title: "The OLED grid shows the first 5 characters" },
+            k.label.slice(0, 5) || " ", k.label.length > 5 ? h("i", {}, k.label.slice(5)) : null),
+        sp ? h("div", { class: "d off" }, "sends no MIDI") : null,
+        sp ? h("div", { class: "d off" }, " ") : null,
+        sp ? null : h("div", { class: "d" + (k.dest[0].type ? "" : " off") }, destText(k.dest[0], pg)),
+        sp ? null : h("div", { class: "d" + (k.dest[1].type ? "" : " off") },
+          (k.label2 && k.dest[1].type ? k.label2 + " · " : "") + destText(k.dest[1], pg)),
+        h("div", { class: "tag" }, tag));
+    }));
+  }
+
+  /* Output units -> position (e1_out_to_pos), for the anchor readout. */
+  function outToPos(x, out) {
+    const span = x.max - x.min;
+    if (!span) return 0;
+    return Math.max(0, Math.min(16383, Math.round((out - x.min) * 16383 / span)));
+  }
+  const middle = (x) => Math.floor((x.min + x.max + 1) / 2);
+  /* Bipolar on puts the anchor in the middle: that's where it reads 0. */
+  function setBipolar(x, on) {
+    x.dflags = on ? x.dflags | X.DF_BIPOLAR : x.dflags & ~X.DF_BIPOLAR;
+    if (on) x.anchor = middle(x);
+  }
+
+  function setType(x, v, e) {
+    const old = x.type;
+    if (v === old) return;
+    const from = X.typeMax(old), to = X.typeMax(v);
+    if (old && v && from !== to) {
+      for (const k of ["min", "max", "anchor"]) x[k] = Math.round(x[k] * to / from);
+    } else if (!old) {
+      x.min = 0; x.max = to; x.anchor = 0; x.display = 0;
+      if (!x.number) x.number = e + 1;
+    }
+    if (!v) for (const k of ["min", "max", "anchor"]) x[k] = Math.min(x[k], 127);
+    if (v === X.T_CC14 && old !== X.T_CC14 && x.number + 32 <= 127) x.number2 = x.number + 32;
+    if ((x.dflags & X.DF_BIPOLAR) && old !== v) x.anchor = middle(x);
+    x.type = v;
+  }
+
+  /* Custom display: from / to in shown units (stored x 10^decimals as
+   * int16), decimals, unit. */
+  function customBox(x, after) {
+    const p10 = () => 10 ** x.dispDec;
+    const lim = () => [-32768 / p10(), 32767 / p10()];
+    const realNum = (key) => {
+      const e = h("input", { type: "number", step: 1 / p10(), value: x[key] / p10() });
+      e.onchange = e.oninput = () => {
+        const v = Number(e.value);
+        if (e.value === "" || !Number.isFinite(v)) return;
+        x[key] = Math.max(-32768, Math.min(32767, Math.round(v * p10())));
+        changed(); after();
+      };
+      return e;
+    };
+    const decSel = sel([0, 1, 2, 3].map((d) => [d, d ? "0." + "0".repeat(d) : "0"]), x.dispDec, (v) => {
+      /* keep the shown values: rescale what's stored */
+      const f = 10 ** (v - x.dispDec);
+      x.dispLo = Math.max(-32768, Math.min(32767, Math.round(x.dispLo * f)));
+      x.dispHi = Math.max(-32768, Math.min(32767, Math.round(x.dispHi * f)));
+      x.dispDec = v;
+      changed(); renderControl();
+    });
+    const unit = h("input", { type: "text", maxlength: X.UNIT_LEN, spellcheck: "false", value: x.unit, placeholder: "dB" });
+    unit.oninput = () => {
+      const c = unit.value.replace(/[^\x20-\x7E]/g, "").slice(0, X.UNIT_LEN);
+      if (c !== unit.value) unit.value = c;
+      x.unit = c; changed(); after();
+    };
+    const [lo, hi] = lim();
+    return [row(field("Shows from", realNum("dispLo")), field("to", realNum("dispHi")),
+      field("Decimals", decSel), field("Unit", unit)),
+      h("div", { class: "hint" }, `From / to: ${lo} … ${hi} with these decimals; from above to counts down.`)];
+  }
+
+  function destBox(k, d) {
+    const x = k.dest[d], pg = S.scene.pages[S.page], top = X.typeMax(x.type);
+    const note = d === 0 ? (k.push === X.PUSH_SWAP ? "the knob starts here" : "")
+      : (k.push === X.PUSH_SWAP ? "push switches to it; each keeps its own value" : "moves with Dest 1");
+    const out = [h("h3", {}, `Dest ${d + 1}`, note ? h("span", { class: "muted" }, " · " + note) : null),
+      field("Type", sel(N.type.map((t, i) => [i, t]), x.type, (v) => { setType(x, v, S.sel); changed(); renderControl(); }))];
+    if (!x.type) return out;
+    if (d === 1) out.push(field("Label", txt(k.label2, (v) => { k.label2 = v; changed(); }),
+      "Shown on the E16 while push has switched to Dest 2; empty = the knob's label."));
+    const pv = h("div", { class: "preview" }), ancOut = h("div", { class: "hint" });
+    const clash = h("div", { class: "hint warnline" });
+    const refresh = () => {
+      clash.textContent = ctlChannelClash(x, pg) ? `⚠ CC 102–117 on the control channel (${S.scene.pcChannel}) ` +
+        "are looper / preset / snapshot commands: this dest still sends, but never takes feedback." : "";
+      clash.hidden = !clash.textContent;
+      pv.textContent = `shows ${X.valueText(x, 0)} … ${X.valueText(x, 8192)} … ${X.valueText(x, 16383)}`;
+      const p = outToPos(x, x.anchor);
+      ancOut.textContent = `Anchor = ${X.valueText(x, p)} (${Math.round(p * 100 / 16383)}% of the range). Push “Set to anchor” goes there.`;
+    };
+    const set = (key) => (v) => { x[key] = v; changed(); refresh(); };
+    const cc14 = x.type === X.T_CC14;
+    const lsbIn = cc14 ? num(x.number2, 0, 127, set("number2")) : null;
+    const msbIn = num(x.number, 0, 127, (v) => {
+      /* a standard pair stays one: the LSB follows the MSB */
+      const paired = cc14 && x.number2 === x.number + 32;
+      x.number = v;
+      if (paired && v + 32 <= 127) { x.number2 = v + 32; lsbIn.value = x.number2; }
+      changed();
+      refresh();
+    });
+    const ancIn = num(x.anchor, 0, top, set("anchor"));
+    out.push(
+      row(field("Channel", sel([[0, `Page's (${pg.channel})`], ...range(16).map((i) => [i + 1, String(i + 1)])], x.channel, set("channel"))),
+        field("Ports", sel(N.ports.map((t, i) => [i, i ? t : `Page's (${N.ports[pg.ports]})`]), x.ports, set("ports")))),
+      row(field(cc14 ? "MSB CC" : "CC", msbIn), cc14 ? field("LSB CC", lsbIn) : null),
+      cc14 ? h("div", { class: "hint" }, "MIDI standard: MSB on CC n (0–31), LSB on n + 32, MSB sent first. While paired, the LSB follows the MSB.") : null,
+      clash,
+      row(field("Display", sel(N.display.map((t, i) => [i, t]), x.display, (v) => {
+        x.display = v;
+        if (v === X.DISP_CUSTOM && x.dispLo === 0 && x.dispHi === 0) x.dispHi = 100;
+        changed(); renderControl();
+      })), h("div", { class: "field" }, h("label", {}, " "),
+        chk(" Bipolar", x.dflags & X.DF_BIPOLAR, (v) => { setBipolar(x, v); changed(); renderControl(); }))));
+    if (x.display === X.DISP_CUSTOM) out.push(...customBox(x, refresh));
+    refresh();
+    out.push(pv,
+      h("div", { class: "hint" }, "Bipolar: the ring fills from its centre, 0–127 / 0–100 / … count from the middle (−50 … +50), and the anchor goes to the middle."),
+      row(field("Min", num(x.min, 0, top, set("min"))), field("Max", num(x.max, 0, top, set("max"))),
+        field("Anchor", h("div", { class: "inl" }, ancIn, h("button", { class: "small", title: "Anchor in the middle of Min … Max",
+          onclick: () => { x.anchor = middle(x); ancIn.value = x.anchor; changed(); refresh(); } }, "½")))),
+      ancOut,
+      h("div", { class: "hint" }, `Output 0–${top}. Min above Max turns it upside down.`));
+    return out;
+  }
+
+  const swatches = (pick) => h("div", { class: "swatches" }, X.LED_PALETTE.map((p) => h("button", {
+    class: "sw", style: `background:${ledHex(rgbOf("#" + p))}`, title: "#" + p, tabindex: "-1", onclick: () => pick("#" + p),
+  })));
+
+  function renderControl() {
+    if (multi()) { renderBulk(); return; }
+    const k = S.scene.ctls[ci()];
+    const col = h("input", { type: "color", value: hex(k.rgb) });
+    col.oninput = () => { k.rgb = rgbOf(col.value); changed(); };
+    const sw = swatches((c) => { k.rgb = rgbOf(c); col.value = c; changed(); });
+    const abbr = txt(k.abbr, (v) => { k.abbr = v; changed(); }, X.ABBR);
+    abbr.placeholder = k.label.slice(0, X.ABBR);
+    const lab = txt(k.label, (v) => { k.label = v; abbr.placeholder = v.slice(0, X.ABBR); changed(); });
+    fillPanel("ctlPanel",
+      h("h2", {}, `Page ${S.page + 1} · Knob ${S.sel + 1}`),
+      h("div", { class: "row" },
+        h("div", { class: "field", style: "flex: 2" }, h("label", {}, "Label"), lab),
+        h("div", { class: "field", style: "flex: 1" }, h("label", {}, "Short (grid)"), abbr)),
+      h("div", { class: "hint", style: "margin: -6px 0 9px" },
+        "Label: up to 10 characters, shown big while turning. Short: the OLED grid's 5; empty = the label's first 5 (shown greyed)."),
+      field("Colour", h("div", { class: "colrow" }, col, sw),
+        "Rings show hue and saturation only: dark colours light up full. Gradients and palettes: select 2+ knobs (Ctrl+A: the page)."),
+      field("Special", sel(N.special.map((t, i) => [i, t]), k.special, (v) => { setSpecial(k, v); changed(); renderControl(); })),
+      ...(k.special ? specialBox(k) : [
+        row(field("Push", sel(N.push.map((t, i) => [i, t]), k.push, (v) => { k.push = v; changed(); renderControl(); })),
+          field("Encoder mode", sel(N.accel.map((t, i) => [i, i === X.ACC_SCENE ? `Scene (${N.accel[S.scene.accel]})` : t]),
+            k.accel, (v) => { k.accel = v; changed(); }))),
+        h("div", { class: "field" }, h("label", {}, "Takes part in"),
+          chk(" Snapshots", !(k.flags & X.CF_NO_SNAP), (v) => { setIn(k, X.CF_NO_SNAP, v); changed(); }),
+          chk(" Random", !(k.flags & X.CF_NO_RANDOM), (v) => { setIn(k, X.CF_NO_RANDOM, v); changed(); }),
+          h("div", { class: "hint" }, "On the E16: hold the page's Snapshot or Random knob and tap this one.")),
+        ...destBox(k, 0), ...destBox(k, 1)]));
+  }
+
+  /* in = the "not in" flag cleared */
+  const setIn = (k, flag, on) => { k.flags = on ? k.flags & ~flag : k.flags | flag; };
+
+  /* One Snapshot and one Random knob a page: setting one takes it off any
+   * other knob of the page. Special knobs have one position: no Swap. */
+  function setSpecial(k, v) {
+    if (v) {
+      const p0 = S.page * X.ENC;
+      for (let e = 0; e < X.ENC; e++) {
+        const o = S.scene.ctls[p0 + e];
+        if (o !== k && o.special === v) { o.special = X.SP_NONE; log(`P${S.page + 1} K${e + 1}: no longer the ${N.special[v].split(" ")[0]} knob`); }
+      }
+      if (k.push === X.PUSH_SWAP) k.push = X.PUSH_NONE;
+    }
+    k.special = v;
+  }
+
+  function specialBox(k) {
+    const snap = k.special === X.SP_SNAP;
+    return [
+      field("Encoder mode", sel(N.accel.map((t, i) => [i, i === X.ACC_SCENE ? `Scene (${N.accel[S.scene.accel]})` : t]),
+        k.accel, (v) => { k.accel = v; changed(); })),
+      h("div", { class: "hint" }, snap
+        ? "Sends no MIDI. Turn: morphs the page's knobs from snapshot A (0 %) to B (100 %). Hold + turn left / right, " +
+          "release: stores A / B. Hold + tap a knob: in / out of the snapshots; hold + hold a knob 1 s: the whole page. " +
+          "The looper can record it."
+        : "Sends no MIDI. Turn: the Random amount (1–200 %). Tap: random positions for the page's knobs. Hold + turn: " +
+          "the glide. Hold + tap a knob: in / out of Random; hold + hold a knob 1 s: the whole page."),
+    ];
+  }
+
+  /* ---- bulk edit: 2+ knobs selected (positions; edits go to the current page) ---- */
+  const common = (vals) => (vals.every((v) => v === vals[0]) ? vals[0] : undefined);
+  const clampI16 = (v) => Math.max(-32768, Math.min(32767, v));
+  function msel(options, vals, set) {
+    const c = common(vals);
+    const e = h("select", {}, c === undefined ? h("option", { value: "" }, "— mixed —") : null,
+      options.map(([v, t]) => h("option", { value: String(v) }, t)));
+    e.value = c === undefined ? "" : String(c);
+    e.onchange = () => { if (e.value !== "") set(Number(e.value)); };
+    return e;
+  }
+  function mnum(vals, lo, hi, set, step = 1) {
+    const c = common(vals);
+    const e = h("input", { type: "number", min: lo, max: hi, step, value: c === undefined ? "" : c,
+      placeholder: c === undefined ? "mixed" : "" });
+    e.onchange = () => {
+      const v = Number(e.value);
+      if (e.value === "" || !Number.isFinite(v)) return;
+      set(Math.max(lo, Math.min(hi, v)));
+    };
+    return e;
+  }
+  function mchk(text, vals, set) {
+    const e = h("input", { type: "checkbox" }), c = common(vals);
+    e.checked = c === true;
+    e.indeterminate = c === undefined;
+    e.onchange = () => set(e.checked);
+    return h("label", { class: "check" }, e, text);
+  }
+  function bulkSel() {
+    return [...S.multi].sort((a, b) => a - b).map((e) => ({ e, k: S.scene.ctls[S.page * X.ENC + e] }));
+  }
+  function bulkApply(what, f) { pushUndo(what); f(); changed(); renderControl(); }
+
+  function bulkCustom(on, d) {
+    const set = (what, f) => (v) => bulkApply(`Dest ${d + 1} ${what}`, () => on.forEach((x) => f(x, v)));
+    const real = (key, label) => field(label, mnum(on.map((x) => x[key] / 10 ** x.dispDec), -32768, 32767,
+      set(label, (x, v) => { x[key] = clampI16(Math.round(v * 10 ** x.dispDec)); }), "any"));
+    const dec = msel([0, 1, 2, 3].map((n) => [n, n ? "0." + "0".repeat(n) : "0"]), on.map((x) => x.dispDec),
+      set("decimals", (x, v) => {
+        const f = 10 ** (v - x.dispDec);
+        x.dispLo = clampI16(Math.round(x.dispLo * f));
+        x.dispHi = clampI16(Math.round(x.dispHi * f));
+        x.dispDec = v;
+      }));
+    const uc = common(on.map((x) => x.unit));
+    const unit = h("input", { type: "text", maxlength: X.UNIT_LEN, spellcheck: "false", value: uc === undefined ? "" : uc,
+      placeholder: uc === undefined ? "mixed" : "dB" });
+    unit.onchange = () => {
+      const c = unit.value.replace(/[^\x20-\x7E]/g, "").slice(0, X.UNIT_LEN);
+      set("unit", (x) => { x.unit = c; })();
+    };
+    return row(real("dispLo", "Shows from"), real("dispHi", "to"), field("Decimals", dec), field("Unit", unit));
+  }
+
+  function bulkDest(sl, d) {
+    const xs = sl.map(({ k }) => k.dest[d]), on = xs.filter((x) => x.type), pg = S.scene.pages[S.page];
+    const out = [h("h3", {}, `Dest ${d + 1}`, h("span", { class: "muted" }, ` · ${on.length} of ${xs.length} on`)),
+      field("Type", msel(N.type.map((t, i) => [i, t]), xs.map((x) => x.type),
+        (v) => bulkApply(`Dest ${d + 1} type`, () => sl.forEach(({ e, k }) => setType(k.dest[d], v, e)))))];
+    if (!on.length) return out;
+    const set = (what, f) => (v) => bulkApply(`Dest ${d + 1} ${what}`, () => on.forEach((x) => f(x, v)));
+    const top = Math.max(...on.map((x) => X.typeMax(x.type)));
+    const fit = (x, v) => Math.min(Math.round(v), X.typeMax(x.type));
+    out.push(
+      row(field("Channel", msel([[0, `Page's (${pg.channel})`], ...range(16).map((i) => [i + 1, String(i + 1)])],
+        on.map((x) => x.channel), set("channel", (x, v) => { x.channel = v; }))),
+        field("Ports", msel(N.ports.map((t, i) => [i, i ? t : `Page's (${N.ports[pg.ports]})`]), on.map((x) => x.ports),
+          set("ports", (x, v) => { x.ports = v; })))),
+      row(field("Display", msel(N.display.map((t, i) => [i, t]), on.map((x) => x.display), set("display", (x, v) => {
+        x.display = v;
+        if (v === X.DISP_CUSTOM && !x.dispLo && !x.dispHi) x.dispHi = 100;
+      }))), h("div", { class: "field" }, h("label", {}, " "),
+        mchk(" Bipolar", on.map((x) => !!(x.dflags & X.DF_BIPOLAR)), set("bipolar", setBipolar)))),
+      on.every((x) => x.display === X.DISP_CUSTOM) ? bulkCustom(on, d) : null,
+      row(field("Min", mnum(on.map((x) => x.min), 0, top, set("min", (x, v) => { x.min = fit(x, v); }))),
+        field("Max", mnum(on.map((x) => x.max), 0, top, set("max", (x, v) => { x.max = fit(x, v); }))),
+        field("Anchor", h("div", { class: "inl" }, mnum(on.map((x) => x.anchor), 0, top, set("anchor", (x, v) => { x.anchor = fit(x, v); })),
+          h("button", { class: "small", title: "Each anchor in the middle of its Min … Max",
+            onclick: set("anchor to the middle", (x) => { x.anchor = middle(x); }) }, "½")))),
+      h("div", { class: "hint" }, "Empty “mixed” fields leave each knob's own value; a value typed there goes to all."));
+    return out;
+  }
+
+  /* Renumber CCs, after knobOx's “Distribute CCs”: start / step, row or
+   * column order, Dest 1 / Dest 2, a page range (the selected positions on
+   * each page), counted per page channel (pages on the same channel continue
+   * each other). 14-bit: MSB n, LSB n + 32 (MIDI 1.0). CCs given in a run
+   * never collide with each other; “Skip used” also avoids the CCs other knobs
+   * have on that channel (same CC + channel = linked knobs). */
+  const RN = { d1: true, d2: false, order: "row", seq: "page", start: 1, step: 1, to: 0, skip: true, activate: false };
+  const posOrder = (e, by) => (by === "col" ? (e % 4) * 4 + Math.floor(e / 4) : e);
+  function renumberTargets(o) {
+    const pos = [...S.multi].sort((a, b) => posOrder(a, o.order) - posOrder(b, o.order));
+    const dests = [o.d1 ? 0 : -1, o.d2 ? 1 : -1].filter((d) => d >= 0);
+    const pages = range(Math.max(S.page, o.to) - S.page + 1).map((i) => S.page + i);
+    const t = [];
+    if (o.seq === "dest") dests.forEach((d) => pages.forEach((p) => pos.forEach((e) => t.push({ p, e, d }))));
+    else if (o.seq === "knob") pages.forEach((p) => pos.forEach((e) => dests.forEach((d) => t.push({ p, e, d }))));
+    else pages.forEach((p) => dests.forEach((d) => pos.forEach((e) => t.push({ p, e, d }))));
+    return t;
+  }
+  function renumber(scene, t, o) {
+    const key = (p, e, d) => `${p}/${e}/${d}`, mine = new Set(t.map((x) => key(x.p, x.e, x.d)));
+    const used = new Set(), others = new Set();
+    scene.ctls.forEach((k, c) => k.dest.forEach((x, d) => {
+      const p = Math.floor(c / X.ENC);
+      if (!x.type || mine.has(key(p, c % X.ENC, d))) return;
+      const ch = x.channel || scene.pages[p].channel;
+      others.add(ch + ":" + x.number);
+      if (x.type === X.T_CC14) others.add(ch + ":" + x.number2);
+    }));
+    if (o.skip) others.forEach((u) => used.add(u));
+    const next = new Map(), res = { assigned: 0, overflow: 0, off: 0, shared: 0, pages: {}, lsb: {}, first: null };
+    const span = (m, p, v) => { const r = m[p] || (m[p] = [v, v]); r[0] = Math.min(r[0], v); r[1] = Math.max(r[1], v); };
+    for (const { p, e, d } of t) {
+      const x = scene.ctls[p * X.ENC + e].dest[d], pch = scene.pages[p].channel;
+      if (!x.type && !o.activate) { res.off++; continue; }
+      const wide = x.type === X.T_CC14, ch = x.channel || pch;
+      const free = (n) => n <= 127 && !used.has(ch + ":" + n);
+      let cc = next.has(pch) ? next.get(pch) : o.start;
+      while (cc <= 127 && !(free(cc) && (!wide || free(cc + 32)))) cc++;
+      if (cc > 127) { res.overflow++; if (!res.first) res.first = { p, e, d }; continue; }
+      if (!x.type) setType(x, X.T_CC7, e);
+      x.number = cc;
+      used.add(ch + ":" + cc);
+      if (others.has(ch + ":" + cc)) res.shared++;
+      if (wide) { x.number2 = cc + 32; used.add(ch + ":" + (cc + 32)); span(res.lsb, p, cc + 32); }
+      span(res.pages, p, cc);
+      res.assigned++;
+      next.set(pch, cc + o.step);
+    }
+    return res;
+  }
+  function renumberBox() {
+    const o = RN;
+    o.to = Math.max(S.page, Math.min(X.PAGES - 1, o.to));
+    const opt = (key, text, hint) => {
+      const e = h("input", { type: "checkbox" });
+      e.checked = !!o[key];
+      e.onchange = () => { o[key] = e.checked; renderControl(); };
+      return h("label", { class: "check", title: hint }, e, text);
+    };
+    const pv = h("div", { class: "rnpreview" });
+    const preview = () => {
+      const t = renumberTargets(o);
+      if (!t.length) { pv.replaceChildren("Tick Dest 1 and/or Dest 2."); return; }
+      const res = renumber(X.clone(S.scene), t, o);
+      const r = (a) => (a[0] === a[1] ? String(a[0]) : `${a[0]}–${a[1]}`);
+      const lines = Object.keys(res.pages).map((p) => h("div", {},
+        `P${+p + 1} · ch ${S.scene.pages[p].channel}: CC ${r(res.pages[p])}` + (res.lsb[p] ? ` · LSB ${r(res.lsb[p])}` : "")));
+      const warn = [];
+      if (res.overflow) {
+        const f = res.first;
+        warn.push(`CCs run out at P${f.p + 1} knob ${f.e + 1} Dest ${f.d + 1}: ${res.overflow} left as they are.`);
+      }
+      if (res.off) warn.push(`${res.off} Off dests left out.`);
+      if (res.shared) warn.push(`${res.shared} CCs are also on other knobs (same channel): those get linked.`);
+      if (o.start === 0) warn.push("CC 0 is Bank Select; Compagnon takes it on the PC channel to pick the scene.");
+      pv.replaceChildren(h("b", {}, `${res.assigned} CCs`), ...lines, ...warn.map((w) => h("div", { class: "warn" }, w)));
+    };
+    const numIn = (key, lo, hi) => {
+      const e = h("input", { type: "number", min: lo, max: hi, step: 1, value: o[key] });
+      e.oninput = () => { const v = Math.round(Number(e.value)); if (e.value !== "" && Number.isFinite(v)) { o[key] = Math.max(lo, Math.min(hi, v)); preview(); } };
+      return e;
+    };
+    const both = o.d1 && o.d2, many = o.to > S.page;
+    preview();
+    return [h("h3", {}, "Renumber CCs", h("span", { class: "muted" }, " · knobOx's Distribute CCs")),
+      h("div", { class: "inl" }, opt("d1", " Dest 1"), opt("d2", " Dest 2"),
+        opt("skip", " Skip used", "Never take a CC another knob has on that channel (no accidental links)"),
+        opt("activate", " Turn Off dests on", "Off dests become CC 7-bit and get a CC too")),
+      row(field("Start CC", numIn("start", 0, 127)), field("Step", numIn("step", 1, 64)),
+        field("Order", sel([[0, "Row 1-2-3-4"], [1, "Column 1-5-9-13"]], o.order === "col" ? 1 : 0,
+          (v) => { o.order = v ? "col" : "row"; preview(); }))),
+      row(field("Pages", sel(range(X.PAGES - S.page).map((i) => [S.page + i, i ? `P${S.page + 1} – P${S.page + i + 1}` : `P${S.page + 1} only`]),
+        o.to, (v) => { o.to = v; renderControl(); })),
+        both ? field("Sequence", sel([[0, many ? "Per page: Dest 1, then Dest 2" : "Dest 1, then Dest 2"], [1, "Knob by knob"],
+          ...(many ? [[2, "Dest 1 on all pages first"]] : [])], ["page", "knob", "dest"].indexOf(o.seq),
+          (v) => { o.seq = ["page", "knob", "dest"][v]; renderControl(); })) : null),
+      pv,
+      h("div", { class: "inl" }, h("button", { class: "primary", onclick: () => {
+        const t = renumberTargets(o);
+        if (!t.length) return;
+        pushUndo("renumber");
+        const res = renumber(S.scene, t, o);
+        changed(); renderControl();
+        log(`renumbered: ${res.assigned} CCs${res.overflow ? `, ${res.overflow} without a free CC` : ""}`, res.overflow ? true : "ok");
+      } }, "Renumber")),
+      h("div", { class: "hint" }, "14-bit dests get MSB n and LSB n + 32 (MIDI standard), both free. Counting runs per page channel: pages on the same channel continue each other.")];
+  }
+
+  /* ---- colour scheme: gradient / harmony / palette over the selected knobs ---- */
+  const CS = Object.assign({ mode: 0, a: "#ff2a00", b: "#0080ff", long: 0, base: "#ff2a00", harmony: 0, lib: 0, blend: 1,
+    spread: 0, reverse: 0, boost: 0, pages: 0 }, (() => { try { return JSON.parse(ls.get("scheme", "{}")); } catch { return {}; } })());
+  let schemeOpen = true;
+
+  function schemeBox(sl) {
+    const es = sl.map((s) => s.e);
+    const ctl = h("div"), pv = h("div");
+    const box = h("details", { class: "scheme" }, h("summary", {}, "Colour scheme"), ctl, pv);
+    box.open = schemeOpen;
+    box.ontoggle = () => { schemeOpen = box.open; };
+    const redo = (full) => {
+      ls.set("scheme", JSON.stringify(CS));
+      if (full) ctl.replaceChildren(...controls());
+      pv.replaceChildren(...preview());
+    };
+    const setv = (k) => (v) => { CS[k] = v; redo(true); };
+    const colIn = (k) => { /* the preview follows the picker; the picker isn't rebuilt under the hand */
+      const e = h("input", { type: "color", value: CS[k] });
+      e.oninput = () => { CS[k] = e.value; redo(false); };
+      return e;
+    };
+    const opts = (list) => list.map(([t], i) => [i, t]);
+    const controls = () => {
+      const f = [field("Scheme", sel([[0, "Gradient"], [1, "Harmony"], [2, "Palette"]], CS.mode, setv("mode")))];
+      if (CS.mode === 0) {
+        f.push(row(field("From", colIn("a")), field("To", colIn("b")),
+          field("Hue", sel([[0, "short way"], [1, "long way round"]], CS.long, setv("long")))));
+      } else if (CS.mode === 1) {
+        f.push(row(field("Base", colIn("base")), field("Harmony", sel(opts(X.HARMONY), CS.harmony, setv("harmony")))));
+      } else {
+        f.push(field("Palette", sel(opts(X.LIBRARY), CS.lib, (v) => { CS.lib = v; CS.blend = X.LIBRARY[v][1]; redo(true); })),
+          h("div", { class: "pstrip" }, X.LIBRARY[CS.lib][2].split(" ").map((c) =>
+            h("span", { style: `background:${ledHex(X.hexRgb(c))}`, title: "#" + c }))));
+      }
+      if (CS.mode) f.push(field("Fill", sel([[0, "Repeat the colours"], [1, "Blend through them"]], CS.blend, setv("blend"))));
+      f.push(row(field("Spread", sel(opts(X.SPREAD), CS.spread, setv("spread"))),
+        field("Pages", sel([[0, `Page ${S.page + 1} only`], [1, "All 12, same"], [2, "All 12, hue +30° a page"]], CS.pages, setv("pages")))),
+        field("Saturation boost", slider(Math.round(CS.boost * 100), 0, 100, (v) => { CS.boost = v / 100; redo(false); }),
+          "Pale colours read near white on the rings; this pushes them toward full colour."),
+        chk(" Reverse", CS.reverse, setv("reverse")));
+      return f;
+    };
+    const apply = () => bulkApply("colour scheme", () => {
+      for (const p of CS.pages ? range(X.PAGES) : [S.page]) {
+        const cols = X.scheme(CS, es, CS.pages === 2 ? 30 * (p - S.page) : 0);
+        es.forEach((e, i) => { S.scene.ctls[p * X.ENC + e].rgb = cols[i]; });
+      }
+      log(`colour scheme → knobs ${es.map((e) => e + 1).join(", ")}${CS.pages ? " on every page" : ""}`, "ok");
+    });
+    const preview = () => {
+      const cols = X.scheme(CS, es), at = new Map(es.map((e, i) => [e, cols[i]]));
+      return [h("div", { class: "pvrow" },
+        h("div", { class: "pvgrid", title: "Preview, as the LEDs show it" }, range(X.ENC).map((e) => h("span", {
+          class: at.has(e) ? null : "old", style: `background:${ledHex(at.get(e) || S.scene.ctls[S.page * X.ENC + e].rgb)}` }))),
+        h("div", {}, h("button", { class: "primary", onclick: apply }, CS.pages ? "Apply to all 12 pages" : "Apply"),
+          h("div", { class: "hint" }, "Ctrl+Z undoes. Ctrl+A selects the whole page.")))];
+    };
+    redo(true);
+    return box;
+  }
+
+  function renderBulk() {
+    const sl = bulkSel(), ks = sl.map((s) => s.k);
+    const col = h("input", { type: "color", value: hex(ks[0].rgb) });
+    col.onchange = () => bulkApply("colour", () => ks.forEach((k) => { k.rgb = rgbOf(col.value); }));
+    const sw = swatches((c) => bulkApply("colour", () => ks.forEach((k) => { k.rgb = rgbOf(c); })));
+    fillPanel("ctlPanel",
+      h("h2", {}, `Page ${S.page + 1} · ${sl.length} knobs`),
+      h("div", { class: "hint" }, `Knobs ${sl.map((s) => s.e + 1).join(", ")}. Ctrl+click adds or drops one, Shift+click a run, Esc: back to one. Ctrl+Z undoes.`),
+      field("Colour", h("div", { class: "colrow" }, col, sw)),
+      schemeBox(sl),
+      row(field("Push", msel(N.push.map((t, i) => [i, t]), ks.map((k) => k.push), (v) => bulkApply("push", () => ks.forEach((k) => { if (!k.special || v !== X.PUSH_SWAP) k.push = v; })))),
+        field("Encoder mode", msel(N.accel.map((t, i) => [i, i === X.ACC_SCENE ? `Scene (${N.accel[S.scene.accel]})` : t]),
+          ks.map((k) => k.accel), (v) => bulkApply("encoder mode", () => ks.forEach((k) => { k.accel = v; }))))),
+      h("div", { class: "field" }, h("label", {}, "Takes part in"),
+        mchk(" Snapshots", ks.map((k) => !(k.flags & X.CF_NO_SNAP)),
+          (v) => bulkApply("snapshots", () => ks.forEach((k) => setIn(k, X.CF_NO_SNAP, v)))),
+        mchk(" Random", ks.map((k) => !(k.flags & X.CF_NO_RANDOM)),
+          (v) => bulkApply("random", () => ks.forEach((k) => setIn(k, X.CF_NO_RANDOM, v))))),
+      ...renumberBox(),
+      ...bulkDest(sl, 0), ...bulkDest(sl, 1));
+  }
+
+  /* ---- undo (bulk edits, renumber, paste) ---- */
+  const undoStack = [];
+  function pushUndo(what) {
+    undoStack.push({ blob: X.encode(S.scene), what });
+    if (undoStack.length > 50) undoStack.shift();
+  }
+  function undo() {
+    const u = undoStack.pop();
+    if (!u) { log("nothing to undo"); return; }
+    S.scene = X.decode(u.blob).scene;
+    renderAll(); saveDraft();
+    log(`undone: ${u.what}`);
+  }
+
+  /* ---- selection: click = one; Ctrl+click toggles; Shift+click = a run ---- */
+  function multi() { return S.multi.size > 1; }
+  function select(e, ev) {
+    if (ev && ev.shiftKey) {
+      const lo = Math.min(S.anchor, e), hi = Math.max(S.anchor, e);
+      S.multi = new Set(range(hi - lo + 1).map((i) => lo + i));
+    } else if (ev && (ev.ctrlKey || ev.metaKey)) {
+      if (S.multi.has(e) && S.multi.size > 1) {
+        S.multi.delete(e);
+        if (e === S.sel) e = Math.min(...S.multi);
+      } else {
+        S.multi.add(e);
+      }
+      S.anchor = e;
+    } else {
+      S.multi = new Set([e]);
+      S.anchor = e;
+    }
+    S.sel = e;
+    renderGrid(); renderControl();
+  }
+  function selectAll() { S.multi = new Set(range(X.ENC)); renderGrid(); renderControl(); }
+  function selectOne() { S.multi = new Set([S.sel]); S.anchor = S.sel; renderGrid(); renderControl(); }
+
+  function renderAll() { renderScene(); renderTabs(); renderGrid(); renderControl(); updateDirty(); }
+  function setPage(p) { S.page = (p + X.PAGES) % X.PAGES; renderScene(); renderTabs(); renderGrid(); renderControl(); }
+
+  /* ---- copy / paste ---- */
+  function copyKnob() { S.clip = X.clone(S.scene.ctls[ci()]); log(`copied page ${S.page + 1} knob ${S.sel + 1}`); updateButtons(); }
+  function pasteKnob() { /* onto every selected knob */
+    if (!S.clip) return;
+    pushUndo("paste knob");
+    for (const e of S.multi) S.scene.ctls[S.page * X.ENC + e] = X.clone(S.clip);
+    changed(); renderControl();
+  }
+  function copyPage() {
+    const a = S.page * X.ENC;
+    S.pageClip = { page: X.clone(S.scene.pages[S.page]), ctls: X.clone(S.scene.ctls.slice(a, a + X.ENC)) };
+    log(`copied page ${S.page + 1}`);
+    updateButtons();
+  }
+  function pastePage() {
+    if (!S.pageClip) return;
+    pushUndo("paste page");
+    const a = S.page * X.ENC;
+    S.scene.pages[S.page] = X.clone(S.pageClip.page);
+    X.clone(S.pageClip.ctls).forEach((k, i) => { S.scene.ctls[a + i] = k; });
+    renderAll(); saveDraft();
+  }
+  $("copyKnob").onclick = copyKnob;
+  $("pasteKnob").onclick = pasteKnob;
+  $("copyPage").onclick = copyPage;
+  $("pastePage").onclick = pastePage;
+  $("follow").checked = S.follow;
+  $("follow").onchange = () => { S.follow = $("follow").checked; ls.set("follow", S.follow ? "1" : "0"); };
+
+  document.addEventListener("keydown", (ev) => {
+    const t = ev.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
+    const mod = ev.ctrlKey || ev.metaKey;
+    const textPicked = !window.getSelection().isCollapsed;
+    if (mod && ev.key === "c" && !textPicked) { copyKnob(); ev.preventDefault(); return; }
+    if (mod && ev.key === "v") { pasteKnob(); ev.preventDefault(); return; }
+    if (mod && ev.key === "a") { selectAll(); ev.preventDefault(); return; }
+    if (mod && ev.key === "z") { undo(); ev.preventDefault(); return; }
+    if (mod || ev.altKey) return;
+    if (ev.key === "Escape" && multi()) { selectOne(); return; }
+    const mv = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[ev.key];
+    if (mv !== undefined) {
+      const e = S.sel + mv;
+      if (e >= 0 && e < X.ENC && !(mv === -1 && S.sel % 4 === 0) && !(mv === 1 && S.sel % 4 === 3)) select(e, ev);
+      const cell = document.querySelector(`.cell[data-e="${S.sel}"]`);
+      if (cell) cell.focus();
+      ev.preventDefault();
+    } else if (ev.key === "PageDown" || ev.key === "PageUp") {
+      setPage(S.page + (ev.key === "PageDown" ? 1 : -1));
+      ev.preventDefault();
+    }
+  });
+
+  /* ---- files ---- */
+  function download(bytes, name) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+    const a = h("a", { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  function replaceScene(scene, what) {
+    S.scene = scene;
+    renderAll(); saveDraft();
+    log(what, "ok");
+  }
+  const okToReplace = () => !dirty() || !S.base || confirm("Replace the scene in the editor? Changes not sent to the E16 are lost.");
+  let fileMode = "";
+  function pick(accept, mode) {
+    const f = $("fileIn");
+    f.accept = accept;
+    fileMode = mode;
+    f.value = "";
+    f.click();
+  }
+  $("importBtn").onclick = () => { if (okToReplace()) pick(".oxie16,.json", "oxie16"); };
+  $("openBtn").onclick = () => { if (okToReplace()) pick(".e16scene,.bin", "scene"); };
+  $("fileIn").onchange = async () => {
+    const f = $("fileIn").files[0];
+    if (!f) return;
+    try {
+      if (fileMode === "oxie16") {
+        const json = JSON.parse(await f.text());
+        const { scene, notes } = X.fromOxie16(json, f.name.replace(/\.[^.]*$/, ""), S.scene.pcChannel);
+        X.sanitize(scene);
+        notes.forEach((n) => log(n));
+        replaceScene(scene, `imported ${f.name} (PC channel kept: ${S.scene.pcChannel || "off"}) — Send to put it on the E16`);
+      } else {
+        const u8 = new Uint8Array(await f.arrayBuffer());
+        let blob = u8, fmt = X.FMT, seq = null;
+        if (u8.length !== X.BLOB_SIZE) ({ blob, fmt, seq } = X.checkFile(u8));
+        const { scene, fixed } = X.decode(blob, fmt);
+        if (fixed) log(`${f.name}: ${fixed} out-of-range fields fixed`);
+        replaceScene(scene, `opened ${f.name}${seq !== null ? ` (save #${seq})` : ""} — Send to put it on the E16`);
+      }
+    } catch (e) {
+      log(`can't open ${f.name}: ${e.message}`, true);
+    }
+  };
+  $("saveBtn").onclick = () => {
+    X.sanitize(S.scene);
+    const name = (S.scene.title.trim().replace(/[^\w.-]+/g, "_") || "scene") + ".e16scene";
+    download(X.seal(X.encode(S.scene), 0), name);
+    log(`saved ${name}`, "ok");
+  };
+  $("revertBtn").onclick = () => {
+    if (!S.base || !confirm("Throw away the editor's changes and go back to the E16's scene?")) return;
+    replaceScene(X.decode(S.base).scene, "back to the E16's scene");
+    notice(null);
+  };
+  $("newBtn").onclick = () => { if (okToReplace()) replaceScene(X.defaultScene(), "blank scene"); };
+
+  /* ---- the E16 ---- */
+  let access = null, input = null, output = null, client = null, sim = null;
+
+  function onState(st) {
+    const first = !S.dev;
+    S.dev = st;
+    $("devState").textContent = `E16 · page ${st.page + 1}${st.unsaved ? " · unsaved" : ""}`;
+    if (S.follow && st.page < X.PAGES && (st.page !== S.page || first)) setPage(st.page);
+    else renderTabs();
+  }
+
+  async function transfer(what, f) {
+    if (S.busy) return;
+    S.busy = true;
+    updateButtons();
+    try { return await f(); }
+    catch (e) { if (!e.reset) { log(`${what}: ${e.message}`, true); setPill("bad", `${what} failed`); } throw e; }
+    finally { S.busy = false; progress(1, 1); updateButtons(); }
+  }
+
+  async function readDevice(c, adopt) {
+    const blob = await X.readBlob(c, progress);
+    const { scene, fixed } = X.decode(blob);
+    if (fixed) log(`the E16's scene had ${fixed} out-of-range fields; fixed in the editor`);
+    S.base = X.encode(scene);
+    if (adopt) {
+      S.scene = scene;
+      renderAll();
+      notice(null);
+      log(`read “${scene.title}” from the E16`, "ok");
+    } else {
+      updateDirty();
+    }
+    saveDraft();
+  }
+
+  $("readBtn").onclick = () => {
+    if (dirty() && S.base && !confirm("Read the E16's scene? Changes not sent to it are lost.")) return;
+    transfer("Read", () => readDevice(client, true)).then(() => setPill(sim ? "demo" : "live", liveText())).catch(() => {});
+  };
+  $("sendBtn").onclick = () => transfer("Send", async () => {
+    const fixed = X.sanitize(S.scene);
+    if (fixed) { log(`${fixed} out-of-range fields fixed before sending`); renderAll(); }
+    const blob = X.encode(S.scene);
+    setPill("wait", "Sending…");
+    const err = await X.writeBlob(client, blob, progress);
+    S.base = blob;
+    updateDirty(); saveDraft(); notice(null);
+    if (err === X.ERR.OK) log(`sent “${S.scene.title}” — live and saved on the E16`, "ok");
+    else if (err === X.ERR.BUSY) log("sent — live; the E16 saves it in a moment (flash busy)", "ok");
+    else log("sent — live, but the E16 couldn't save it: it's lost when you leave Compagnon. Try Send again.", true);
+    setPill(sim ? "demo" : "live", liveText());
+  }).catch(() => {});
+
+  const liveText = () => (sim ? "Demo (simulated E16)" : `Connected · ${input ? input.name : "?"}`);
+
+  let connecting = null;
+  async function connect() {
+    if (!client || connecting === client) return;
+    const c = client;
+    connecting = c;
+    try {
+      setPill(sim ? "demo" : "wait", "Saying hello…");
+      let hi = null;
+      while (!hi && c === client) {
+        try { hi = await X.hello(c); }
+        catch (e) {
+          if (c !== client || e.reset) return;
+          if (e.code === X.ERR.BAD_CMD) {
+            /* Compagnon answered, but from a build without the editor commands */
+            setPill("bad", "Compagnon on the E16 is too old");
+            notice("Update Compagnon on the E16",
+              `<p>Compagnon answers on <code>${(output && output.name) || "?"}</code> but doesn't know the editor commands: the E16 runs an older build. Copy <code>app/build/compagnon.e16app</code> to <code>/apps/</code> in Disk mode (overwrite), then start Compagnon again; this page keeps trying.</p>`);
+          } else {
+            setPill("wait", "No answer — is Compagnon running?");
+            notice("Compagnon isn't answering",
+              `<p>The ports are open (<code>${(output && output.name) || "?"}</code>) but nothing answers. Start <b>Compagnon</b> from the launcher menu on the E16; this page keeps trying.</p>`);
+          }
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+      }
+      if (c !== client) return;
+      if (!X.compatible(hi)) {
+        setPill("bad", "Different version");
+        notice("Version mismatch", hi.fmt < X.FMT
+          ? `<p>The E16 runs an older Compagnon (scene format ${hi.fmt}; this editor writes format ${X.FMT}). Copy <code>app/build/compagnon.e16app</code> to <code>/apps/</code> in Disk mode, start Compagnon again, then Reconnect. Its scene converts by itself.</p>`
+          : `<p>The E16 runs ${hi.name} protocol ${hi.proto}, scene format ${hi.fmt} (${hi.blobSize} bytes); this editor knows protocol ${X.PROTO}, format ${X.FMT} (${X.BLOB_SIZE} bytes). Use the editor that came with the app.</p>`);
+        return;
+      }
+      S.hello = hi;
+      notice(null);
+      log(`HELLO: ${hi.name}, protocol ${hi.proto}, format ${hi.fmt}${hi.unsaved ? ", unsaved changes on the E16" : ""}`);
+      setPill(sim ? "demo" : "wait", "Reading the scene…");
+      const keep = dirty() && S.base;
+      await transfer("Read", () => readDevice(c, !keep));
+      if (keep && dirty())
+        notice("The editor has changes the E16 doesn't", "<p>They were kept. Send puts them on the E16; Revert takes the E16's scene instead.</p>");
+      await X.stateReq(c).catch(() => {});
+      setPill(sim ? "demo" : "live", liveText());
+    } catch (e) {
+      if (!e.reset) setPill("bad", "Connection failed: " + e.message);
+    } finally {
+      if (connecting === c) connecting = null;
+      updateButtons();
+    }
+  }
+
+  function isE16(p) { return /E16/i.test(p.name || "") && !/FW Update/i.test(p.name || ""); }
+  function fillPorts() {
+    for (const [sel_, map, key] of [[$("inSel"), access.inputs, "in"], [$("outSel"), access.outputs, "out"]]) {
+      const ports = [...map.values()].filter((p) => p.state !== "disconnected");
+      const want = ls.get(key, ""), prev = sel_.value;
+      sel_.replaceChildren(h("option", { value: "" }, "— none —"), ...ports.map((p) => h("option", { value: p.id }, p.name)));
+      const p = ports.find((q) => q.id === prev) || ports.find((q) => q.name === want) ||
+        ports.find((q) => isE16(q) && /Launcher/i.test(q.name)) || ports.find(isE16);
+      sel_.value = p ? p.id : "";
+    }
+  }
+  function attach(force) {
+    const i = access.inputs.get($("inSel").value) || null, o = access.outputs.get($("outSel").value) || null;
+    if (!force && i === input && o === output && client) return;
+    if (input) input.onmidimessage = null;
+    if (client) client.reset("port changed");
+    input = i; output = o; S.hello = null; S.dev = null;
+    $("devState").textContent = "";
+    updateButtons();
+    if (!i || !o) {
+      client = null;
+      setPill("wait", "Looking for the E16…");
+      notice("Connect the E16", `<p>Plug the E16 in over USB and start <b>Compagnon</b> on it. The editor picks the ports whose name has “E16” in it; choose others at the top right. Editing works without it — <a href="?demo">or try the demo</a>.</p>`);
+      return;
+    }
+    client = X.makeClient((bytes) => output.send(bytes), { onState });
+    input.onmidimessage = (ev) => { if (ev.data[0] === 0xF0 && client) client.handle(ev.data); };
+    connect();
+  }
+  ["inSel", "outSel"].forEach((id) => $(id).addEventListener("change", () => {
+    const map = id === "inSel" ? access && access.inputs : access && access.outputs;
+    const p = map && map.get($(id).value);
+    ls.set(id === "inSel" ? "in" : "out", p ? p.name : "");
+    if (access) attach(true);
+  }));
+  $("reconnect").onclick = () => {
+    if (sim) { client.reset("reconnect"); startDemo(); }
+    else if (access) { fillPorts(); attach(true); }
+  };
+
+  function startDemo() {
+    const s = S.base ? X.decode(S.base).scene : X.defaultScene();
+    sim = X.simDevice(s);
+    S.hello = null;
+    const deliver = (msgs) => msgs.forEach((m) => setTimeout(() => client && client.handle(m), 1));
+    client = X.makeClient((bytes) => deliver(sim.receive(bytes)), { onState });
+    for (const id of ["inSel", "outSel"]) $(id).replaceChildren(h("option", {}, "simulated E16"));
+    connect();
+  }
+
+  async function start() {
+    renderAll();
+    if (DEMO) { startDemo(); return; }
+    if (!window.isSecureContext) {
+      setPill("bad", "Needs a secure page");
+      notice("Open this page from a file or localhost", `<p>Web MIDI only works on secure pages: open the file directly, or serve it from <code>localhost</code>. <a href="?demo">Try the demo</a>.</p>`);
+      return;
+    }
+    if (!navigator.requestMIDIAccess) {
+      setPill("bad", "No Web MIDI in this browser");
+      notice("This browser can't talk MIDI", `<p>Use Chrome or Edge on a desktop. Editing and scene files still work here. <a href="?demo">Try the demo</a>.</p>`);
+      return;
+    }
+    setPill("wait", "Asking for MIDI access…");
+    try {
+      access = await navigator.requestMIDIAccess({ sysex: true });
+    } catch (e) {
+      setPill("bad", "MIDI access blocked");
+      notice("MIDI access was blocked", `<p>The editor needs MIDI with SysEx. Allow it for this page (the icon at the left of the address bar), then reload. <a href="?demo">Try the demo</a>.</p>`);
+      return;
+    }
+    access.onstatechange = () => { fillPorts(); attach(false); };
+    fillPorts();
+    attach(true);
+  }
+  start();
+})();
+</script>
+</body>
+</html>

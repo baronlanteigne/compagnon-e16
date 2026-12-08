@@ -1,0 +1,996 @@
+/*
+ * Compagnon: the rings and the OLED (see ui.h).
+ *
+ * Rings (orientation from Swell, checked on the device there): LED 0 sits
+ * at about 7 o'clock and the LEDs run clockwise to LED 15 at the bottom
+ * gap. The value arc uses LEDs 0..14 (from the centre, LED 7, when the
+ * dest is bipolar); LED 15 lights while a SWAP control's Dest 2 is active.
+ *
+ * Colour: the control's design RGB, gamma'd (squared) so it looks on the
+ * LEDs like it does on a screen (a linear orange reads yellow), scaled so
+ * the brightest channel is the level. Levels come from the scene: lit =
+ * cap * (led_level / 100)^2, the unlit track = lit * (bg_level / 100)^2.
+ *
+ * OLED, control view:
+ *   0-8    inverted header: scene + page + page title (or a flash message)
+ *   11-57  4 x 4 cells, one per encoder: its label (about 5 characters),
+ *          centred, with dotted lines between the columns
+ *   a knob turned or pushed takes the whole screen for a moment: its full
+ *   label (2x), its value (3x, 2x if wide) and a bar for the position
+ * Pages view (Shift tap): the 12 page titles, then Capt Play Prst Exit
+ * (tap Exit = back to the controls, hold it 1 s = leave Compagnon).
+ *
+ * The looper (spec/looper.md): the header's right end shows the transport
+ * (hollow dot armed, solid dot recording, triangle playing, bars stopped)
+ * and, in the synced modes, a dark line along its bottom for the position
+ * in the bar. A recording knob's label is inverted (blinking on the beat
+ * during a count-in) and its ring red; a looped knob has a line under its
+ * label for the loop's position. Hold menu (Shift held): 8 items, name
+ * over value, the half of the knobs last touched. A turned knob's screen
+ * shows the transport icon too (top right, left of a SWAP tag).
+ *
+ * Phase 6 (spec/phase6.md): a Snapshot knob's ring is the morph position
+ * (only the track, A / B set as white ends, until both are stored); a
+ * Random knob's ring is its amount (LED 15 white while gliding). A special
+ * knob held: members' rings white, the rest off, member cells inverted.
+ * Presets view (Prst): P1-P16 ("--" empty), the loaded one underlined, the
+ * CC 113 highlight inverted; rings: stored white, empty dim, loaded green,
+ * the highlight spinning. Screensaver: an ouroboros, turning and drifting.
+ * A remote Random amount or morph (CC 112 / 114 / 115, SysEx 15 / 16) takes
+ * the whole screen like a turned knob, over any view but the Hold menu.
+ */
+#include "ui.h"
+#include "font.h"
+
+#define W E16_DISPLAY_WIDTH
+#define H E16_DISPLAY_HEIGHT
+#define ARC_LEDS 15
+#define ARC_MID 7
+#define SWAP_LED 15
+#define CELL_W 32
+#define ROW0 11
+#define ROW_H 13
+
+static const e16_api_t *api;
+static uint8_t *fb;
+
+void ui_init(const e16_api_t *a)
+{
+    api = a;
+    fb = api->display_fb();
+}
+
+/* ---- text ---- */
+
+static char *put_s(char *p, const char *s)
+{
+    while (*s)
+        *p++ = *s++;
+    *p = 0;
+    return p;
+}
+
+static char *put_u(char *p, uint32_t v)
+{
+    char tmp[10];
+    int n = 0;
+    do {
+        tmp[n++] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v);
+    while (n)
+        *p++ = tmp[--n];
+    *p = 0;
+    return p;
+}
+
+/* A label field: up to E1_LABEL_LEN bytes, NUL-padded, maybe unterminated. */
+static char *put_label(char *p, const char *l)
+{
+    for (int i = 0; i < E1_LABEL_LEN && l[i]; i++)
+        *p++ = (l[i] >= 32 && l[i] < 127) ? l[i] : '?';
+    *p = 0;
+    return p;
+}
+
+/* The label of the dest a control shows: label2 while a SWAP control is on
+ * Dest 2 (if set), else label. */
+static char *put_ctl_label(char *p, const e1_ctl_t *c, int ctl)
+{
+    const e1_control_t *k = &c->scene->ctl[ctl];
+    if (e1_ctl_shown_dest(c, ctl) == 1 && k->label2[0])
+        return put_label(p, k->label2);
+    if (!k->label[0] && k->special != E1_SP_NONE)
+        return put_s(p, k->special == E1_SP_SNAP ? "Snap" : "Rand");
+    return put_label(p, k->label);
+}
+
+/* The OLED grid's label: the short label when one is set (and the control
+ * isn't showing a Dest 2 label), else put_ctl_label(), trimmed by the cell. */
+static char *put_grid_label(char *p, const e1_ctl_t *c, int ctl)
+{
+    const e1_control_t *k = &c->scene->ctl[ctl];
+    if (k->abbr[0] && !(e1_ctl_shown_dest(c, ctl) == 1 && k->label2[0])) {
+        for (int i = 0; i < E1_ABBR_LEN && k->abbr[i]; i++)
+            *p++ = (k->abbr[i] >= 32 && k->abbr[i] < 127) ? k->abbr[i] : '?';
+        *p = 0;
+        return p;
+    }
+    return put_ctl_label(p, c, ctl);
+}
+
+static char *put_pct(char *p, uint16_t pos)
+{
+    p = put_u(p, ((uint32_t)pos * 100u + E1_VMAX / 2) / E1_VMAX);
+    return put_s(p, "%");
+}
+
+/* ---- phase 6 state ---- */
+
+static int snap_ready(const e1_view_t *v, int page)
+{
+    return v->perf && (v->perf->snaps.set[page] & (E1_SNAP_A | E1_SNAP_B)) == (E1_SNAP_A | E1_SNAP_B);
+}
+
+/* A special knob held long enough: its members show (rings and grid). */
+static int members_shown(const e1_view_t *v)
+{
+    return v->sp_held >= 0 && v->view == E1_VIEW_CONTROL && !v->touch_glide &&
+           v->now_ms - v->sp_ms >= E1_SP_SHOW_MS;
+}
+
+/* ---- pixels ---- */
+
+static void clear(void)
+{
+    for (int i = 0; i < E16_FB_SIZE; i++)
+        fb[i] = 0;
+}
+
+static void pixel(int x, int y, int on)
+{
+    if (x < 0 || x >= W || y < 0 || y >= H)
+        return;
+    uint8_t m = (uint8_t)(1u << (y & 7));
+    if (on)
+        fb[(y >> 3) * W + x] |= m;
+    else
+        fb[(y >> 3) * W + x] &= (uint8_t)~m;
+}
+
+static void fill(int x0, int y0, int w, int h, int on)
+{
+    for (int y = y0; y < y0 + h; y++)
+        for (int x = x0; x < x0 + w; x++)
+            pixel(x, y, on);
+}
+
+/* The width of s at scale sc, glyphs that fit in maxw only (gaps between
+ * glyphs, none after the last). */
+static int text_width(const char *s, int sc, int maxw)
+{
+    int w = 0;
+    for (; *s; s++) {
+        const uint8_t *cols;
+        int gw = font_glyph((uint8_t)*s, &cols);
+        if (gw <= 0)
+            continue;
+        int add = (w ? FONT_GAP * sc : 0) + gw * sc;
+        if (w + add > maxw)
+            break;
+        w += add;
+    }
+    return w;
+}
+
+/* Draws s at (x, y) at scale sc, stopping before a glyph would pass
+ * x + maxw; returns the x after the last glyph drawn. */
+static int text_sc(int x, int y, const char *s, int sc, int maxw, int on)
+{
+    int x0 = x;
+    for (; *s; s++) {
+        const uint8_t *cols;
+        int gw = font_glyph((uint8_t)*s, &cols);
+        if (gw <= 0)
+            continue;
+        if (x + gw * sc - x0 > maxw)
+            break;
+        for (int c = 0; c < gw; c++)
+            for (int r = 0; r < FONT_HEIGHT; r++)
+                if (cols[c] >> r & 1)
+                    fill(x + c * sc, y + r * sc, sc, sc, on);
+        x += (gw + FONT_GAP) * sc;
+    }
+    return x;
+}
+
+static int text(int x, int y, const char *s, int maxw, int on)
+{
+    return text_sc(x, y, s, 1, maxw, on);
+}
+
+/* Centred in [x0, x0 + w). */
+static void text_centred(int x0, int w, int y, const char *s, int sc, int on)
+{
+    int tw = text_width(s, sc, w);
+    text_sc(x0 + (w - tw) / 2, y, s, sc, w, on);
+}
+
+/* ---- rings ---- */
+
+static int beat_on(const e1_view_t *v);
+static const e1_track_t *track_of(const e1_view_t *v, int enc);
+
+/* What the rings should show; a ring goes out whole when its checksum
+ * changes (a copy of what was sent would cost 768 B of RAM), and every ring
+ * once a second anyway, so a checksum collision or anything else that
+ * touched the LEDs heals within a second. */
+static uint8_t led_now[16][16][3];
+static uint32_t ring_sum[16];
+static uint32_t ring_full_ms;
+static int leds_pending;
+#define E1_LED_REFRESH_MS 1000u
+
+static uint32_t ring_hash(int r) /* FNV-1a */
+{
+    uint32_t h = 2166136261u;
+    const uint8_t *b = &led_now[r][0][0];
+    for (int i = 0; i < 16 * 3; i++)
+        h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
+static uint32_t lit_level(const e1_scene_t *s)
+{
+    uint32_t p = s->led_level;
+    uint32_t l = (E1_LED_CAP * p * p + 5000u) / 10000u;
+    return l ? l : 1;
+}
+
+static uint32_t bg_level(const e1_scene_t *s, uint32_t lit)
+{
+    uint32_t p = s->bg_level;
+    return (lit * p * p + 5000u) / 10000u;
+}
+
+/* rgb gamma'd (squared), the brightest channel at level */
+static void ring_put(int r, int i, const uint8_t *rgb, uint32_t level)
+{
+    uint32_t top = rgb[0];
+    if (rgb[1] > top)
+        top = rgb[1];
+    if (rgb[2] > top)
+        top = rgb[2];
+    uint32_t t2 = top * top;
+    for (int k = 0; k < 3; k++)
+        led_now[r][i][k] = t2 ? (uint8_t)((level * rgb[k] * rgb[k] + t2 / 2) / t2) : 0;
+}
+
+static void ring_clear(int r)
+{
+    for (int i = 0; i < 16; i++)
+        led_now[r][i][0] = led_now[r][i][1] = led_now[r][i][2] = 0;
+}
+
+static int arc_led(uint16_t pos)
+{
+    return (int)(((uint32_t)pos * (ARC_LEDS - 1) + E1_VMAX / 2) / E1_VMAX);
+}
+
+static const uint8_t c_white[3] = {255, 255, 255}, c_red[3] = {255, 0, 0}, c_green[3] = {0, 255, 40},
+                     c_blue[3] = {0, 80, 255};
+
+static void ring_control(const e1_view_t *v, int enc, uint32_t lit, uint32_t bg)
+{
+    const e1_ctl_t *c = v->ctl;
+    int ctl = c->page * E1_ENCODERS + enc;
+    const e1_control_t *k = &c->scene->ctl[ctl];
+    int d = e1_ctl_shown_dest(c, ctl);
+    ring_clear(enc);
+    if (k->special == E1_SP_SNAP && !snap_ready(v, c->page)) { /* no morph yet: the track, A / B ends */
+        uint8_t set = v->perf ? v->perf->snaps.set[c->page] : 0;
+        for (int i = 0; i < ARC_LEDS; i++)
+            ring_put(enc, i, k->rgb, bg ? bg : 1);
+        if (set & E1_SNAP_A)
+            ring_put(enc, 0, c_white, lit);
+        if (set & E1_SNAP_B)
+            ring_put(enc, ARC_LEDS - 1, c_white, lit);
+        return;
+    }
+    if (k->special == E1_SP_NONE && !e1_dest_active(c->scene, ctl, d))
+        return;
+    const e1_track_t *t = track_of(v, enc);
+    const uint8_t *rgb = t && (t->state == E1_TR_REC || t->state == E1_TR_COUNTIN) ? c_red : k->rgb;
+    if (t && t->state == E1_TR_COUNTIN && !beat_on(v))
+        rgb = k->rgb;
+    if (k->special == E1_SP_RAND && v->perf && v->perf->g_page == c->page && v->perf->g_mask)
+        ring_put(enc, SWAP_LED, c_white, lit); /* gliding */
+    int n = arc_led(c->pos[ctl * 2 + d]);
+    int lo = 0, hi = n;
+    if (k->dest[d].dflags & E1_DF_BIPOLAR) {
+        lo = n < ARC_MID ? n : ARC_MID;
+        hi = n < ARC_MID ? ARC_MID : n;
+    }
+    for (int i = 0; i < ARC_LEDS; i++)
+        ring_put(enc, i, rgb, (i >= lo && i <= hi) ? lit : bg);
+    if (k->push == E1_PUSH_SWAP && d == 1)
+        ring_put(enc, SWAP_LED, c_white, lit / 2);
+}
+
+/* A full ring; spinning: one LED runs round at full level. */
+static void ring_full(const e1_view_t *v, int r, const uint8_t *rgb, uint32_t level, int spin)
+{
+    int at = (int)((v->now_ms / 60u) % 16u);
+    for (int i = 0; i < 16; i++)
+        ring_put(r, i, rgb, spin && i != at ? level / 3 : level);
+}
+
+static void ring_hold(const e1_view_t *v, uint32_t lit, uint32_t bg)
+{
+    const e1_looper_t *L = v->loop;
+    uint32_t dim = bg ? bg : 1;
+    for (int k = 0; k < 16; k++) {
+        ring_clear(k);
+        int it = e1_hold_items[k];
+        if (it == E1_HOLD_NONE)
+            continue;
+        if (it == E1_HOLD_CAPT)
+            ring_full(v, k, c_red, L && L->capture ? lit : dim, L && L->capture);
+        else if (it == E1_HOLD_PLAY)
+            ring_full(v, k, c_green, L && L->playing ? lit : dim, L && L->playing);
+        else if (it == E1_HOLD_CLR)
+            ring_full(v, k, c_red, dim, 0);
+        else
+            ring_full(v, k, c_white, k == v->hold_touch ? lit : dim, 0);
+    }
+}
+
+static void ring_pages(const e1_view_t *v, uint32_t lit, uint32_t bg)
+{
+    const e1_looper_t *L = v->loop;
+    uint32_t dim = bg ? bg : 1;
+    for (int p = 0; p < 16; p++) {
+        ring_clear(p);
+        if (v->confirm) { /* clear all loops? 2 no, 3 yes */
+            if (p == 1)
+                ring_full(v, p, c_white, lit, 0);
+            else if (p == 2)
+                ring_full(v, p, c_red, lit, 1);
+        } else if (p < E1_PAGES) {
+            const uint8_t *rgb = v->ctl->scene->ctl[p * E1_ENCODERS].rgb;
+            int cur = p == v->ctl->page;
+            ring_full(v, p, cur ? rgb : c_white, cur ? lit : dim, 0);
+        } else if (p == 12) { /* Capt: red, spinning while armed (stock) */
+            ring_full(v, p, c_red, L && L->capture ? lit : dim, L && L->capture);
+        } else if (p == 13) { /* Play: green, spinning while playing */
+            ring_full(v, p, c_green, L && L->playing ? lit : dim, L && L->playing);
+        } else { /* Prst: blue; Exit: red, as stock's knob 16 */
+            ring_full(v, p, p == 14 ? c_blue : c_red, (lit + 1) / 2, 0);
+        }
+    }
+}
+
+/* Presets: stored white, empty dim, the loaded one green, the highlight spinning. */
+static void ring_presets(const e1_view_t *v, uint32_t lit, uint32_t bg)
+{
+    for (int p = 0; p < 16; p++) {
+        int stored = v->presets >> p & 1u;
+        int loaded = stored && p == v->preset_loaded;
+        ring_full(v, p, loaded ? c_green : c_white, stored ? lit : bg ? bg : 1, p == v->preset_hl);
+    }
+}
+
+/* A special knob held: its own ring, members white, the rest off. */
+static void ring_members(const e1_view_t *v, uint32_t lit, uint32_t bg)
+{
+    const e1_ctl_t *c = v->ctl;
+    for (int e = 0; e < E1_ENCODERS; e++) {
+        if (e == v->sp_held) {
+            ring_control(v, e, lit, bg);
+            continue;
+        }
+        ring_clear(e);
+        if (e1_perf_member(c->scene, c->page * E1_ENCODERS + e, v->sp_kind))
+            ring_full(v, e, c_white, lit, 0);
+    }
+}
+
+void ui_leds(const e1_view_t *v)
+{
+    uint32_t lit = lit_level(v->ctl->scene), bg = bg_level(v->ctl->scene, lit);
+    if (v->hold) {
+        ring_hold(v, lit, bg);
+    } else if (v->view == E1_VIEW_PAGES) {
+        ring_pages(v, lit, bg);
+    } else if (v->view == E1_VIEW_PRESETS) {
+        ring_presets(v, lit, bg);
+    } else if (members_shown(v)) {
+        ring_members(v, lit, bg);
+    } else {
+        for (int e = 0; e < E1_ENCODERS; e++)
+            ring_control(v, e, lit, bg);
+    }
+    int all = v->now_ms - ring_full_ms >= E1_LED_REFRESH_MS;
+    if (all)
+        ring_full_ms = v->now_ms;
+    for (int r = 0; r < 16; r++) {
+        uint32_t h = ring_hash(r);
+        if (!all && h == ring_sum[r])
+            continue;
+        ring_sum[r] = h;
+        for (int i = 0; i < 16; i++)
+            api->leds_set(r, i, led_now[r][i][0], led_now[r][i][1], led_now[r][i][2]);
+        leds_pending = 1;
+    }
+    ui_leds_flush();
+}
+
+void ui_leds_flush(void)
+{
+    if (leds_pending && api->leds_show())
+        leds_pending = 0;
+}
+
+/* ---- OLED ---- */
+
+static int g_unsaved;
+static const e1_view_t *g_v;
+
+static int beat_on(const e1_view_t *v)
+{
+    return v->clk ? (v->clk->pos % E1_PPQN) < E1_PPQN / 2 : (v->now_ms / 250u) & 1;
+}
+
+/* 7 x 7 icons, a byte per row (bit 6 = left) */
+static const uint8_t ic_armed[7] = {0x1C, 0x22, 0x41, 0x41, 0x41, 0x22, 0x1C};
+static const uint8_t ic_rec[7] = {0x1C, 0x3E, 0x7F, 0x7F, 0x7F, 0x3E, 0x1C};
+static const uint8_t ic_play[7] = {0x60, 0x78, 0x7E, 0x7F, 0x7E, 0x78, 0x60};
+static const uint8_t ic_stop[7] = {0x36, 0x36, 0x36, 0x36, 0x36, 0x36, 0x36};
+
+static void icon(int x, int y, const uint8_t *rows, int on)
+{
+    for (int r = 0; r < 7; r++)
+        for (int c = 0; c < 7; c++)
+            if (rows[r] >> (6 - c) & 1)
+                pixel(x + c, y + r, on);
+}
+
+/* The looper's transport icon, or 0. */
+static const uint8_t *transport_icon(const e1_view_t *v)
+{
+    const e1_looper_t *L = v->loop;
+    if (!L)
+        return 0;
+    if (e1_loop_busy(L))
+        return ic_rec;
+    if (L->capture)
+        return ic_armed;
+    if (e1_loop_used(L))
+        return L->playing ? ic_play : ic_stop;
+    return 0;
+}
+
+/* The transport icon (if any), dark on the header at x. */
+static int transport(const e1_view_t *v, int x)
+{
+    const uint8_t *ic = transport_icon(v);
+    if (ic)
+        icon(x, 1, ic, 0);
+    return ic != 0;
+}
+
+static void header(const char *s)
+{
+    fill(0, 0, W, 9, 1);
+    int icon_on = g_v && transport(g_v, W - 16);
+    text(2, 1, s, icon_on ? W - 20 : W - 8, 0);
+    if (g_unsaved)
+        fill(W - 5, 3, 3, 3, 0); /* a dark dot: unsaved */
+    const e1_view_t *v = g_v;
+    if (v && v->loop && v->clk && v->ctl->scene->loop_mode != E1_LM_NOSYNC && v->clk->running)
+        fill(0, 8, (int)((v->clk->pos % E1_BAR) * (uint32_t)W / E1_BAR) + 1, 1, 0); /* the bar */
+}
+
+/* The track an encoder's shown dest has, or 0. */
+static const e1_track_t *track_of(const e1_view_t *v, int enc)
+{
+    if (!v->loop)
+        return 0;
+    int ctl = v->ctl->page * E1_ENCODERS + enc;
+    return e1_loop_track(v->loop, ctl * 2 + e1_ctl_shown_dest(v->ctl, ctl));
+}
+
+static int rec_lit(const e1_view_t *v, const e1_track_t *t)
+{
+    return t && (t->state == E1_TR_REC || (t->state == E1_TR_COUNTIN && beat_on(v)));
+}
+
+/* The 4 x 4 grid: dotted lines between the columns. */
+static void grid_lines(void)
+{
+    for (int k = 1; k < 4; k++)
+        for (int y = ROW0 - 1; y < H; y += 2)
+            pixel(k * CELL_W - 1, y, 1);
+}
+
+/* Cell idx's text, centred between the lines (29 px at most: a pixel
+ * clear of each line). */
+static void cell(int idx, const char *s, int inverted)
+{
+    int x = (idx % 4) * CELL_W, y = ROW0 + (idx / 4) * ROW_H;
+    if (inverted)
+        fill(x, y - 1, CELL_W - 1, 10, 1);
+    text_centred(x + 1, CELL_W - 3, y, s, 1, !inverted);
+}
+
+/* A frame round cell idx (clear of the inverted block's rows). */
+static void cell_frame(int idx)
+{
+    int x = (idx % 4) * CELL_W, y = ROW0 + (idx / 4) * ROW_H - 2;
+    fill(x, y, CELL_W - 1, 1, 1);
+    fill(x, y + 11, CELL_W - 1, 1, 1);
+    fill(x, y, 1, 12, 1);
+    fill(x + CELL_W - 2, y, 1, 12, 1);
+}
+
+static int touch_live(const e1_view_t *v)
+{
+    return v->touch_ctl >= 0 && v->now_ms - v->touch_ms < E1_TOUCH_SHOW_MS &&
+           v->touch_ctl / E1_ENCODERS == v->ctl->page;
+}
+
+/* The morph's value: its % once A and B are stored, else what's missing;
+ * A / B over the bar's ends. */
+static void morph_text(const e1_view_t *v, uint16_t pos, char *val)
+{
+    int page = v->ctl->page;
+    uint8_t set = v->perf ? v->perf->snaps.set[page] : 0;
+    if (snap_ready(v, page))
+        put_pct(val, pos);
+    else
+        put_s(val, set & E1_SNAP_A ? "set B" : set & E1_SNAP_B ? "set A" : "set A/B");
+    text(2, 44, "A", 8, 1);
+    text(W - 7, 44, "B", 8, 1);
+}
+
+/* Full screen: label (2x, 1x if wide), value (3x, 2x if wide), position
+ * bar (from the left or the centre). Top right: the transport icon and,
+ * tag >= 0, a SWAP knob's dest (0 / 1); the label keeps clear of them
+ * (centred on the screen if it can, else left of them). */
+static void big(const e1_view_t *v, const char *l, const char *val, uint16_t pos, int bipolar, int tag)
+{
+    const uint8_t *ic = transport_icon(v);
+    int avail = W - (tag >= 0 ? 11 : 0) - (ic ? 12 : 0);
+    int sc = text_width(l, 2, 4 * W) <= avail ? 2 : 1;
+    int tw = text_width(l, sc, 4 * W);
+    if ((W - tw) / 2 + tw <= avail)
+        text_centred(0, W, sc == 2 ? 1 : 5, l, sc, 1);
+    else
+        text_centred(0, avail, sc == 2 ? 1 : 5, l, sc, 1);
+    if (tag >= 0) { /* which dest: a tag in the corner */
+        fill(W - 9, 0, 9, 9, 1);
+        text(W - 7, 1, tag ? "2" : "1", 6, 0);
+    }
+    if (ic)
+        icon(W - (tag >= 0 ? 11 : 0) - 8, 1, ic, 1);
+
+    if (text_width(val, 3, 4 * W) <= W)
+        text_centred(0, W, 21, val, 3, 1);
+    else
+        text_centred(0, W, 25, val, 2, 1);
+
+    /* the bar: 124 px inside a frame */
+    const int bx = 2, bw = W - 4, by = 54, bh = 6;
+    fill(0, by - 2, W, 1, 1);
+    fill(0, by + bh + 1, W, 1, 1);
+    fill(0, by - 2, 1, bh + 4, 1);
+    fill(W - 1, by - 2, 1, bh + 4, 1);
+    int n = (int)(((uint32_t)pos * (uint32_t)bw + E1_VMAX / 2) / E1_VMAX);
+    if (bipolar) {
+        int mid = bw / 2;
+        int a = n < mid ? n : mid, b = n < mid ? mid : n;
+        fill(bx + a, by, b - a + 1, bh, 1);
+        fill(bx + mid, by - 4, 1, 2, 1); /* centre ticks */
+        fill(bx + mid, by + bh + 2, 1, 2, 1);
+    } else {
+        fill(bx, by, n, bh, 1);
+    }
+}
+
+/* A turned knob, full screen. */
+static void oled_touch(const e1_view_t *v)
+{
+    const e1_ctl_t *c = v->ctl;
+    int ctl = v->touch_ctl;
+    const e1_control_t *k = &c->scene->ctl[ctl];
+    const e1_page_t *pg = &c->scene->page[c->page];
+    int d = e1_ctl_shown_dest(c, ctl);
+    const e1_dest_t *x = &k->dest[d];
+    uint16_t pos = c->pos[ctl * 2 + d];
+    int bipolar = (x->dflags & E1_DF_BIPOLAR) && k->special == E1_SP_NONE;
+
+    char l[E1_LABEL_LEN + 1], val[E1_VALUE_LEN + 8];
+    put_ctl_label(l, c, ctl);
+    if (k->special == E1_SP_SNAP) { /* the morph: A at 0 %, B at 100 % */
+        morph_text(v, pos, val);
+    } else if (k->special == E1_SP_RAND && v->touch_glide) { /* held + turned: the glide */
+        put_s(l, "Glide");
+        if (!pg->rnd_glide) {
+            put_s(val, "off");
+        } else {
+            char *p = put_u(val, pg->rnd_glide / 10u);
+            *p++ = '.';
+            *p++ = (char)('0' + pg->rnd_glide % 10u);
+            put_s(p, "s");
+        }
+        pos = (uint16_t)((uint32_t)pg->rnd_glide * E1_VMAX / E1_RND_GLIDE_MAX);
+    } else if (k->special == E1_SP_RAND) { /* the amount */
+        put_s(put_u(val, pg->rnd_amt), "%");
+    } else {
+        e1_value_text(x, pos, val);
+    }
+    big(v, l, val, pos, bipolar, k->push == E1_PUSH_SWAP ? d : -1);
+}
+
+/* A remote command's overlay for the current page (Random amount, morph):
+ * labelled as the page's special knob if it has one. Shown while
+ * commands keep coming, over every view but the Hold menu; a newer flash
+ * message wins. */
+static int remote_live(const e1_view_t *v)
+{
+    if (!v->rmt_kind || v->now_ms - v->rmt_ms >= E1_REMOTE_SHOW_MS)
+        return 0;
+    return !(v->flash && v->now_ms - v->flash_ms < E1_FLASH_MS && (int32_t)(v->flash_ms - v->rmt_ms) > 0);
+}
+
+static void oled_remote(const e1_view_t *v)
+{
+    const e1_ctl_t *c = v->ctl;
+    int rnd = v->rmt_kind == E1_RMT_RAND;
+    int k = e1_perf_special(c->scene, c->page, rnd ? E1_KIND_RAND : E1_KIND_SNAP);
+    char l[E1_LABEL_LEN + 1], val[E1_VALUE_LEN + 8];
+    if (k >= 0)
+        put_ctl_label(l, c, k);
+    else
+        put_s(l, rnd ? "Random" : "Morph");
+    uint16_t pos;
+    if (rnd) {
+        int pct = c->scene->page[c->page].rnd_amt;
+        put_s(put_u(val, (uint32_t)pct), "%");
+        pos = e1_rand_amount_pos(pct);
+    } else {
+        pos = v->perf ? e1_snap_pos(v->perf, c->page) : 0;
+        morph_text(v, pos, val);
+    }
+    big(v, l, val, pos, 0, -1);
+}
+
+static void oled_control(const e1_view_t *v)
+{
+    const e1_ctl_t *c = v->ctl;
+    const e1_scene_t *s = c->scene;
+    int flashing = v->flash && v->now_ms - v->flash_ms < E1_FLASH_MS;
+    if (!flashing && touch_live(v)) {
+        oled_touch(v);
+        return;
+    }
+    if (members_shown(v)) { /* a special knob held: tap a knob = in / out, hold one = the page */
+        if (flashing)
+            header(v->flash);
+        else if (v->sp_kind == E1_KIND_RAND)
+            header("random: tap in/out");
+        else
+            header(v->sp_turn > 0 ? "release: store B" : v->sp_turn < 0 ? "release: store A" : "snap: tap in/out");
+        grid_lines();
+        for (int e = 0; e < E1_ENCODERS; e++) {
+            int ctl = c->page * E1_ENCODERS + e;
+            char l[E1_LABEL_LEN + 1];
+            put_grid_label(l, c, ctl);
+            cell(e, l, e != v->sp_held && e1_perf_member(s, ctl, v->sp_kind));
+            if (e == v->sp_held)
+                cell_frame(e);
+        }
+        return;
+    }
+    char line[48], *p = line;
+    if (flashing) {
+        put_s(p, v->flash);
+    } else {
+        p = put_s(p, "S1  P");
+        p = put_u(p, (uint32_t)c->page + 1);
+        p = put_s(p, "  ");
+        put_label(p, s->page[c->page].title);
+    }
+    header(line);
+    grid_lines();
+    for (int e = 0; e < E1_ENCODERS; e++) {
+        char l[E1_LABEL_LEN + 1];
+        put_grid_label(l, c, c->page * E1_ENCODERS + e);
+        const e1_track_t *t = track_of(v, e);
+        cell(e, l, rec_lit(v, t));
+        if (t && t->state == E1_TR_LOOP) { /* the loop's position, under the label */
+            int w = CELL_W - 3, n = 1 + e1_loop_progress(v->loop, t) * (w - 1) / 256;
+            fill((e % 4) * CELL_W + 1, ROW0 + (e / 4) * ROW_H + 9, n, 1, 1);
+        }
+    }
+}
+
+/* ---- the Hold menu ---- */
+
+static void hold_text(const e1_view_t *v, int item, char *name, char *val)
+{
+    static const char *const names[] = {"", "Capt", "Mode", "SMod", "STme", "Play", "BPM", "Clr", "Qntz",
+                                        "Len", "Odub"};
+    static const char *const modes[] = {"none", "free", "fixed"};
+    const e1_scene_t *s = v->ctl->scene;
+    const e1_looper_t *L = v->loop;
+    char *p = val;
+    put_s(name, names[item]);
+    *val = 0;
+    switch (item) {
+    case E1_HOLD_CAPT:
+        put_s(val, L && e1_loop_busy(L) ? "rec" : L && L->capture ? "on" : "off");
+        break;
+    case E1_HOLD_PLAY:
+        put_s(val, L && L->playing ? "on" : "off");
+        break;
+    case E1_HOLD_MODE:
+        put_s(val, modes[s->loop_mode % 3]);
+        break;
+    case E1_HOLD_SMOD:
+        put_s(val, s->loop_smode == E1_SM_TAIL ? "tail" : "wrap");
+        break;
+    case E1_HOLD_STME:
+        if (!s->loop_stime) {
+            put_s(val, "off");
+        } else {
+            p = put_u(p, s->loop_stime / 100u);
+            *p++ = '.';
+            *p++ = (char)('0' + s->loop_stime / 10u % 10u);
+            *p++ = (char)('0' + s->loop_stime % 10u);
+            *p = 0;
+        }
+        break;
+    case E1_HOLD_BPM: {
+        int ext = v->clk && v->clk->ext;
+        uint32_t b = ext ? v->clk->bpm_x10 : s->bpm_x10;
+        put_s(name, ext ? "Ext" : "BPM");
+        p = put_u(p, b / 10u);
+        if (b % 10u) {
+            *p++ = '.';
+            *p++ = (char)('0' + b % 10u);
+            *p = 0;
+        }
+        break;
+    }
+    case E1_HOLD_CLR:
+        put_s(val, "hold");
+        break;
+    case E1_HOLD_QNTZ:
+        if (s->loop_mode == E1_LM_FREE)
+            put_s(val, s->loop_quant == E1_LQ_BEAT ? "beat" : "bar");
+        else if (s->loop_mode == E1_LM_FIXED)
+            put_s(val, s->loop_quant == E1_LQ_PHRASE ? "phr" : "bar");
+        else
+            put_s(val, "-");
+        break;
+    case E1_HOLD_LEN:
+        if (s->loop_mode != E1_LM_FIXED) {
+            put_s(val, "-");
+        } else {
+            p = put_u(p, s->loop_len % 4u ? s->loop_len : s->loop_len / 4u);
+            put_s(p, s->loop_len % 4u ? "bt" : "bar");
+        }
+        break;
+    case E1_HOLD_ODUB:
+        put_s(val, s->loop_mode != E1_LM_FIXED ? "-" : s->loop_odub ? "on" : "off");
+        break;
+    default:
+        break;
+    }
+}
+
+static void oled_hold(const e1_view_t *v)
+{
+    char line[48], *p = line;
+    if (v->flash && v->now_ms - v->flash_ms < E1_FLASH_MS) {
+        put_s(p, v->flash);
+    } else {
+        p = put_s(p, "looper ");
+        p = put_u(p, v->loop ? e1_loop_free_s(v->loop) : 0);
+        p = put_s(p, "s  ");
+        p = put_u(p, (uint32_t)(v->loop ? e1_loop_used(v->loop) : 0));
+        put_s(p, "/32");
+    }
+    header(line);
+    grid_lines();
+    for (int i = 0; i < 8; i++) {
+        int k = v->hold_half * 8 + i, it = e1_hold_items[k];
+        if (it == E1_HOLD_NONE)
+            continue;
+        char name[8], val[12];
+        hold_text(v, it, name, val);
+        int x = (i % 4) * CELL_W, y = i < 4 ? 13 : 39;
+        int inv = k == v->hold_touch;
+        if (inv)
+            fill(x, y - 1, CELL_W - 1, 9, 1);
+        text_centred(x + 1, CELL_W - 3, y, name, 1, !inv);
+        text_centred(x + 1, CELL_W - 3, y + 11, val, 1, 1);
+    }
+}
+
+static void oled_pages(const e1_view_t *v)
+{
+    const e1_ctl_t *c = v->ctl;
+    const e1_looper_t *L = v->loop;
+    if (v->confirm) {
+        header("clear all loops?");
+        grid_lines();
+        cell(1, "no", 0);
+        cell(2, "yes", 1);
+        return;
+    }
+    if (v->flash && v->now_ms - v->flash_ms < E1_FLASH_MS)
+        header(v->flash);
+    else
+        header("S1  pages");
+    grid_lines();
+    for (int p = 0; p < E1_PAGES; p++) {
+        char l[E1_LABEL_LEN + 1];
+        put_label(l, c->scene->page[p].title);
+        cell(p, l, p == c->page);
+    }
+    /* Capt reads End while something records (stock); inverted = on */
+    cell(12, L && e1_loop_busy(L) ? "End" : "Capt", L && L->capture);
+    cell(13, "Play", L && L->playing);
+    cell(14, "Prst", 0);
+    cell(15, "Exit", 0);
+}
+
+/* Presets: the slot's name (SysEx 32), else P1-P16, "--" if empty and
+ * unnamed (the ring tells stored from empty); the CC 113 highlight
+ * inverted, the loaded one underlined. */
+static void oled_presets(const e1_view_t *v)
+{
+    if (v->flash && v->now_ms - v->flash_ms < E1_FLASH_MS)
+        header(v->flash);
+    else
+        header("presets: hold=store");
+    grid_lines();
+    for (int p = 0; p < E1_PRESETS; p++) {
+        char l[E1_PNAME_LEN + 1];
+        int stored = v->presets >> p & 1u;
+        const char *nm = v->perf ? v->perf->snaps.names[p] : "";
+        if (nm[0]) {
+            int i = 0;
+            for (; i < E1_PNAME_LEN && nm[i]; i++)
+                l[i] = nm[i];
+            l[i] = 0;
+        } else if (stored) {
+            put_u(put_s(l, "P"), (uint32_t)p + 1);
+        } else {
+            put_s(l, "--");
+        }
+        cell(p, l, p == v->preset_hl);
+        if (stored && p == v->preset_loaded)
+            fill((p % 4) * CELL_W + 4, ROW0 + (p / 4) * ROW_H + 9, CELL_W - 9, 1, 1);
+    }
+}
+
+/* ---- the screensaver: an ouroboros, turning, drifting ---- */
+
+#define OURO_R 21          /* the ring's radius, px */
+#define OURO_GAP 48        /* the tail's tip, ahead of the head (a turn = 1024): in the mouth */
+#define OURO_TURN_MS 14000u
+
+/* sin(a) * 1024, a turn = 1024 (Bhaskara I's approximation, within 0.2 %). */
+static int32_t isin(int32_t a)
+{
+    a &= 1023;
+    int neg = a >= 512;
+    if (neg)
+        a -= 512;
+    int32_t p = a * (512 - a);
+    int32_t s = (p << 14) / (1310720 - 4 * p);
+    return neg ? -s : s;
+}
+
+/* (x, y) moved d along angle a; all in 1/16 px. */
+static void move16(int32_t *x, int32_t *y, int32_t d, int32_t a)
+{
+    *x += d * isin(a + 256) / 1024;
+    *y += d * isin(a) / 1024;
+}
+
+/* A disc, centre and radius in 1/16 px (a pixel's centre at +8). */
+static void disc16(int32_t x, int32_t y, int32_t r, int on)
+{
+    for (int32_t py = (y - r) >> 4; py <= (y + r) >> 4; py++)
+        for (int32_t px = (x - r) >> 4; px <= (x + r) >> 4; px++) {
+            int32_t dx = px * 16 + 8 - x, dy = py * 16 + 8 - y;
+            if (dx * dx + dy * dy <= r * r)
+                pixel((int)px, (int)py, on);
+        }
+}
+
+/* The body's radius s behind the head (1/16 px): 3.25 px at the neck, thin at the tail. */
+static int32_t ouro_r(int32_t s)
+{
+    const int32_t L = 1024 - OURO_GAP;
+    return 12 + 40 * (L - s) / L;
+}
+
+/* The body from s0 behind the head to the tail's tip. */
+static void ouro_body(int32_t cx, int32_t cy, int32_t h, int32_t s0)
+{
+    for (int32_t s = s0; s <= 1024 - OURO_GAP; s += 6) {
+        int32_t x = cx, y = cy;
+        move16(&x, &y, OURO_R * 16, h - s);
+        disc16(x, y, ouro_r(s), 1);
+    }
+}
+
+/* A disc fwd ahead of the head and out from the ring's centre (1/16 px). */
+static void head_disc(int32_t hx, int32_t hy, int32_t h, int32_t fwd, int32_t out, int32_t r, int on)
+{
+    move16(&hx, &hy, fwd, h + 256);
+    move16(&hx, &hy, out, h);
+    disc16(hx, hy, r, on);
+}
+
+/* A jaw: discs from (f0, o0) to (f1, o1), radius r0 to r1 (1/16 px, as head_disc). */
+static void head_jaw(int32_t hx, int32_t hy, int32_t h, int32_t f0, int32_t o0, int32_t f1, int32_t o1, int32_t r0,
+                     int32_t r1)
+{
+    for (int32_t i = 0; i <= 8; i++)
+        head_disc(hx, hy, h, f0 + (f1 - f0) * i / 8, o0 + (o1 - o0) * i / 8, r0 + (r1 - r0) * i / 8, 1);
+}
+
+/* A snake round a ring, its tail's tip in its open mouth; it turns once
+ * in 14 s and the ring drifts (48 s across, 32 s up and down) so no pixel
+ * stays lit. Angles grow clockwise on the screen; the head leads. */
+static void oled_saver(const e1_view_t *v)
+{
+    uint32_t t = v->now_ms;
+    int32_t cx = 64 * 16 + 32 * 16 * isin((int32_t)(t / 47u)) / 1024;
+    int32_t cy = 32 * 16 + 4 * 16 * isin((int32_t)(t / 31u)) / 1024;
+    int32_t h = (int32_t)((t % OURO_TURN_MS) * 1024u / OURO_TURN_MS);
+    ouro_body(cx, cy, h, 0);
+    for (int32_t s = 30;; s += 12) { /* scales: dark dots in a zigzag down the thick half */
+        int32_t r = ouro_r(s);
+        if (r < 30)
+            break;
+        int32_t x = cx, y = cy;
+        move16(&x, &y, OURO_R * 16 + ((s / 12) & 1 ? r / 2 : -r / 2), h - s);
+        pixel((int)(x >> 4), (int)(y >> 4), 0);
+    }
+    int32_t hx = cx, hy = cy;
+    move16(&hx, &hy, OURO_R * 16, h);
+    head_disc(hx, hy, h, 0, 0, 100, 0);   /* a dark collar sets the head off the neck */
+    head_disc(hx, hy, h, 0, 0, 80, 1);    /* the head */
+    head_jaw(hx, hy, h, 48, 20, 140, 52, 28, 14);   /* the jaws, open round the tail */
+    head_jaw(hx, hy, h, 48, -36, 124, -76, 24, 12);
+    head_disc(hx, hy, h, 68, -8, 14, 0);  /* the back of the mouth */
+    head_disc(hx, hy, h, 4, 36, 18, 0);   /* the eye, on the outer side */
+    ouro_body(cx, cy, h, 1024 - OURO_GAP - 48); /* the tail's tip, in the mouth */
+}
+
+void ui_oled(const e1_view_t *v)
+{
+    clear();
+    g_unsaved = v->unsaved;
+    g_v = v;
+    if (v->saver)
+        oled_saver(v);
+    else if (v->hold)
+        oled_hold(v);
+    else if (remote_live(v))
+        oled_remote(v);
+    else if (v->view == E1_VIEW_PAGES)
+        oled_pages(v);
+    else if (v->view == E1_VIEW_PRESETS)
+        oled_presets(v);
+    else
+        oled_control(v);
+    api->display_present();
+}

@@ -1,0 +1,44 @@
+# Compagnon
+
+An unofficial app for the OXI E16, running on Charles Vestal's [e16-launcher](https://github.com/charlesvestal/e16-sdk-examples). Close to the stock firmware, made to be remote-controlled: snapshot morph, Random, presets and the looper all answer MIDI CC, and the E16 shows what you trigger.
+
+**[Online editor](https://baronlanteigne.github.io/compagnon-e16/)** · **[Download](https://github.com/baronlanteigne/compagnon-e16/releases/latest)** · GPL-3.0
+
+## Install
+
+1. Install the launcher: [E16 Launcher Installer](https://charlesvestal.github.io/e16-sdk-examples/).
+2. Launcher menu → Disk mode, copy `compagnon.e16app` to `/apps/`.
+3. Start Compagnon. Edit the scene in the online editor (Chrome / Edge, allow MIDI + SysEx).
+
+## Remote control (MIDI CC)
+
+All on the **control channel** (editor → Scene → Control channel; 16 in the built-in scene). They act on the page the E16 shows.
+
+| Message | Does | Value |
+| --- | --- | --- |
+| Program Change | Page 1–12 | 0–11 |
+| CC 102 / 103 | Store snapshot A / B | 1–127 |
+| CC 108 | Random | 1–127 |
+| CC 112 | Random amount, ±1 % | relative |
+| CC 114 | Morph A ↔ B, ±1/128 | relative |
+| CC 115 | Morph position | 0 = A … 127 = B |
+| CC 116 | Hold Snapshot: tap E16 knobs in / out (hold one 1 s = whole page) | 127 down, 0 up |
+| CC 117 | Hold Random: the same; a quick tap fires Random | 127 down, 0 up |
+| CC 113 | Preset list: open / scroll | relative |
+| CC 104 / 105 / 106 | Load the highlighted preset: now / as A / as B | 1–127, list open |
+| CC 107 | Store to the highlighted preset | 1–127, list open |
+| CC 109 / 110 / 111 | Looper: capture on/off · play/stop · clear all | 1–127 |
+
+Relative: 1–63 up, 65–127 down (1 = +1, 127 = −1). One-shots ignore 0.
+
+SysEx `F0 7D 45 31 …`: preset name `32 <slot 0–15> <up to 5 ASCII> F7` · save `03 F7`. All commands: [`proto.h`](app/src/core/proto.h).
+
+## TouchDesigner
+
+[`app/td/e16_remote.py`](app/td/e16_remote.py): every command as a function (`random_hold(True)`, `morph(64)`, `preset_name(5, 'Verse')`). Example patch: [`TouchDesigner/BNK16_to_E16.toe`](TouchDesigner/BNK16_to_E16.toe).
+
+## Build
+
+[`app/DEVELOPER.md`](app/DEVELOPER.md).
+
+Built on e16-launcher and [Swell](https://github.com/charlesvestal/e16-swell) by Charles Vestal (MIT, see [NOTICE](NOTICE)). Not affiliated with OXI Instruments.
