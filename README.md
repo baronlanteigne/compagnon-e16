@@ -1,4 +1,4 @@
-# Compagnon
+# compagnon
 
 [![compagnon: a sidekick for the E16. Watch the intro video](media/compagnon-thumbnail.png)](https://youtu.be/AlvLZmCna_U)
 
