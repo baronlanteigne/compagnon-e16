@@ -180,8 +180,9 @@ check(vn > 300 && vbad === 0, `value text == C's (${vn} cases, ${vbad} differ)`)
   const hue = (c) => Math.round(X.rgbHsv(c)[0]);
 
   check(eq(X.ledRgb([255, 0, 0]), [255, 0, 0]) && X.ledRgb([0, 0, 0]) === null, "ledRgb: red stays, black is off");
-  check(eq(X.ledRgb([100, 50, 0]), X.ledRgb([200, 100, 0])), "ledRgb: brightness doesn't count");
-  check(Math.min(...X.ledRgb([46, 52, 64])) > 180, "ledRgb: a dark grey-blue reads pale");
+  check(eq(X.ledRgb([200, 100, 0]), X.ledRgb([250, 125, 0])), "ledRgb: brightness above 75 % doesn't count");
+  check(Math.max(...X.ledRgb([46, 52, 64])) < 100 && Math.max(...X.ledRgb([96, 96, 96])) < 160 &&
+        Math.max(...X.ledRgb([96, 96, 96])) > Math.max(...X.ledRgb([48, 48, 48])), "ledRgb: dark colours dim with their value");
   check(X.LED_PALETTE.every((p) => { const c = X.hexRgb(p); return near(X.hsvRgb(...X.rgbHsv(c)), c); }), "hsv round trip");
 
   let c = run({});

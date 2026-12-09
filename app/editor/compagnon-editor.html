@@ -248,16 +248,18 @@ globalThis.E1 = (() => {
   }
   const LED_PALETTE = [];
   for (const sat of [1, 0.75, 0.5, 0.3]) for (let i = 0; i < 16; i++) LED_PALETTE.push(hsvHex(i * 22.5, sat));
-  LED_PALETTE.push("ffffff");
+  LED_PALETTE.push("ffffff", "a0a0a0", "606060", "303030", "000000"); /* dark = dim, black = off */
 
   /* ---- colour schemes (editor only: the scene keeps one RGB per knob) ----
    * What a ring shows: the E16 squares each channel and scales the
-   * brightest to the LED level (ui.c ring_put), so only hue and saturation
-   * count. ledRgb = that, in screen terms (LED light ^ 1/2.2); null: black
-   * is off. */
+   * brightest to the LED level (ui.c ring_put); a colour darker than
+   * LED_FULL (value 75 %) dims with its value. So hue and saturation count,
+   * and brightness only below 75 %. ledRgb = that, in screen terms (LED
+   * light ^ 1/2.2); null: black is off. */
+  const LED_FULL = 192;
   function ledRgb(rgb) {
-    const top = Math.max(rgb[0], rgb[1], rgb[2]);
-    return top ? rgb.map((c) => Math.round(255 * (c / top) ** (2 / 2.2))) : null;
+    const top = Math.max(rgb[0], rgb[1], rgb[2]), m = Math.min(top, LED_FULL) / LED_FULL;
+    return top ? rgb.map((c) => Math.round(255 * ((m * c) / top) ** (2 / 2.2))) : null;
   }
   const hexRgb = (s) => { s = String(s).replace("#", ""); return [0, 2, 4].map((i) => parseInt(s.slice(i, i + 2), 16)); };
   function rgbHsv([r, g, b]) { /* -> [hue 0-360, sat 0-1, value 0-1] */
@@ -1098,7 +1100,7 @@ globalThis.E1 = (() => {
       field("Control channel", sel([[0, "Off"], ...chOpts], s.pcChannel,
         (v) => { s.pcChannel = v; changed(); renderControl(); }),
         "On this channel: Program Change picks the page, Bank Select (CC 0) the scene, CC 109 / 110 / 111 " +
-        "toggle capture / play and clear the loops, CC 102 / 103 store snapshot A / B, 108 fires Random, " +
+        "toggle capture / play and clear the loops, CC 102 / 103 store snapshot A / B, 108 fires Random (held: tap knobs in / out), " +
         "114 / 115 move the morph, 116 / 117 held = the Snapshot / Random knob held (tap knobs in / out). " +
         "CC 102–117 here are commands, never knob feedback."),
       field("Page broadcast", sel(N.ports.map((t, i) => [i, i ? t : "Off"]), s.bcastPorts,
@@ -1211,7 +1213,7 @@ globalThis.E1 = (() => {
       const on = bulk ? S.multi.has(e) : e === S.sel;
       return h("button", { class: "cell" + (on ? " sel" : "") + (bulk && e === S.sel ? " focus" : ""), "data-e": e,
         onclick: (ev) => select(e, ev) },
-        h("div", { class: "ring", style: `--c: ${ledHex(k.rgb)}`, title: "As the LEDs show it: only hue and saturation count" },
+        h("div", { class: "ring", style: `--c: ${ledHex(k.rgb)}`, title: "As the LEDs show it: hue and saturation count; below 75 % brightness it dims, black is off" },
           h("span", {}, String(e + 1))),
         k.abbr
           ? h("div", { class: "lbl", title: `The OLED grid shows the short label “${k.abbr}”` }, k.abbr, h("i", {}, " " + k.label))

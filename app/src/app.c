@@ -114,7 +114,8 @@ void *memset(void *d, int c, size_t n)
 #define SAVE_RETRY_MS 2000u
 #define PRESET_LIST_MS 4000u /* CC 113's list closes this long after the last one */
 #define STAGE_IDLE_MS 5000u
-#define SP_REMOTE E1_ENCODERS /* view.sp_held: held by CC 116 / 117, no knob */
+#define SP_REMOTE E1_ENCODERS /* view.sp_held: held by CC 108 / 116 / 117, no knob */
+#define SP_REMOTE_IDLE_MS 15000u /* a remote hold with no "up" and no knob touched: let go */
 
 extern const e1_scene_t e1_scene_uroboros;
 
@@ -133,6 +134,8 @@ static int preset_pending = -1; /* a store the flash refused: retried */
 static uint32_t preset_retry_at, list_ms, input_ms;
 static uint8_t list_auto;       /* the presets view came from CC 113: it closes by itself */
 static int sp_used;             /* a special knob held: members were toggled */
+static uint8_t sp_remote_cc;    /* the CC holding it remotely (108, 116, 117) */
+static uint32_t sp_remote_ms;   /* ... its last sign of life */
 static char flash_buf[24];
 static uint16_t fbuf_mem[(E1_FILE_SIZE + 1) / 2]; /* file load / save, the editor's blob, loops */
 #define fbuf ((uint8_t *)fbuf_mem)
@@ -989,15 +992,17 @@ static void special_release(int e, uint32_t now)
     view.touch_glide = 0;
 }
 
-/* CC 116 / 117 on the control channel: the Snapshot / Random knob held
- * from outside, no knob needed on the page (1-127 = down, 0 = up). As
- * with the knob: tap a knob = in / out, hold one 1 s = the page; CC 117
- * let go within PUSH_TAP_MS with nothing toggled fires Random (the
- * knob's tap). Snapshot stores stay CC 102 / 103. Shift on the E16 lets
- * go of it, so a lost "up" can't leave the knobs toggling. */
+/* CC 108 / 116 / 117 on the control channel: the Random / Snapshot /
+ * Random knob held from outside, no knob needed on the page (1-127 =
+ * down, 0 = up). As with the knob: tap a knob = in / out, hold one 1 s =
+ * the page. CC 108 down has fired Random already (the router); its up
+ * only lets go. CC 117 let go within PUSH_TAP_MS with nothing toggled
+ * fires Random (the knob's tap). Snapshot stores stay CC 102 / 103. A lost
+ * "up" can't leave the knobs toggling: Shift on the E16 lets go, and so
+ * does SP_REMOTE_IDLE_MS with no knob touched. */
 static void special_remote(uint8_t cc, uint8_t v)
 {
-    if (cc != 116 && cc != 117)
+    if (cc != 108 && cc != 116 && cc != 117)
         return;
     uint8_t k = cc == 116 ? E1_KIND_SNAP : E1_KIND_RAND;
     uint32_t now = api->millis();
@@ -1010,8 +1015,10 @@ static void special_remote(uint8_t cc, uint8_t v)
         view.sp_turn = 0;
         view.touch_glide = 0;
         sp_used = 0;
-    } else if (view.sp_held == SP_REMOTE && view.sp_kind == k) {
-        if (k == E1_KIND_RAND && !sp_used && now - view.sp_ms < PUSH_TAP_MS) {
+        sp_remote_cc = cc;
+        sp_remote_ms = now;
+    } else if (view.sp_held == SP_REMOTE && view.sp_kind == k && sp_remote_cc == cc) {
+        if (cc == 117 && !sp_used && now - view.sp_ms < PUSH_TAP_MS) {
             e1_rand_fire(&perf, ctl.page);
             flash("random");
         }
@@ -1192,6 +1199,12 @@ int app_main(const e16_api_t *a)
         now = api->millis();
         e1_clock_tick(&clk, now * 1000u, scene.bpm_x10);
         surface(now);
+        if (view.sp_held == SP_REMOTE) { /* a lost "up": let go when idle */
+            if (any_down())
+                sp_remote_ms = now;
+            else if (now - sp_remote_ms >= SP_REMOTE_IDLE_MS)
+                view.sp_held = -1;
+        }
         e1_loop_service(&loop, now);
         loop_events();
         e1_perf_service(&perf, now);

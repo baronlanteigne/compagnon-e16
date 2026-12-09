@@ -76,8 +76,15 @@ def snap_b():
     cc(103, 127)
 
 
-def random():
-    cc(108, 127)
+def random(down=None):
+    """Random (CC 108). random() fires it. As a gate: random(True) fires it
+    and holds the Random knob (tap E16 knobs in / out of Random), then
+    random(False) lets go without firing again."""
+    if down is None:
+        cc(108, 127)
+        cc(108, 0)
+    else:
+        cc(108, 127 if down else 0)
 
 
 def snap_hold(down=True):

@@ -36,8 +36,10 @@
  * Presets view (Prst): P1-P16 ("--" empty), the loaded one underlined, the
  * CC 113 highlight inverted; rings: stored white, empty dim, loaded green,
  * the highlight spinning. Screensaver: an ouroboros, turning and drifting.
- * A remote Random amount or morph (CC 112 / 114 / 115, SysEx 15 / 16) takes
- * the whole screen like a turned knob, over any view but the Hold menu.
+ * Random's amount / glide and the morph (its knob turned, or CC 112 / 114 /
+ * 115, SysEx 15 / 16) show in the header only, lowercase ("random 120%",
+ * "morph 37%" + a slider); while morphing, the members' cells show their
+ * values. A bipolar ring uses all 16 LEDs, from the top pair (7, 8) out.
  */
 #include "ui.h"
 #include "font.h"
@@ -253,7 +255,10 @@ static uint32_t bg_level(const e1_scene_t *s, uint32_t lit)
     return (lit * p * p + 5000u) / 10000u;
 }
 
-/* rgb gamma'd (squared), the brightest channel at level */
+/* rgb gamma'd (squared), the brightest channel at level; a colour darker
+ * than LED_FULL (value 75 %, every stock palette colour is above) dims
+ * with its value, black is off. */
+#define LED_FULL 192u
 static void ring_put(int r, int i, const uint8_t *rgb, uint32_t level)
 {
     uint32_t top = rgb[0];
@@ -261,7 +266,8 @@ static void ring_put(int r, int i, const uint8_t *rgb, uint32_t level)
         top = rgb[1];
     if (rgb[2] > top)
         top = rgb[2];
-    uint32_t t2 = top * top;
+    uint32_t t2 = top * top, m = top < LED_FULL ? top : LED_FULL;
+    level = (level * m * m + LED_FULL * LED_FULL / 2) / (LED_FULL * LED_FULL);
     for (int k = 0; k < 3; k++)
         led_now[r][i][k] = t2 ? (uint8_t)((level * rgb[k] * rgb[k] + t2 / 2) / t2) : 0;
 }
@@ -305,13 +311,16 @@ static void ring_control(const e1_view_t *v, int enc, uint32_t lit, uint32_t bg)
         rgb = k->rgb;
     if (k->special == E1_SP_RAND && v->perf && v->perf->g_page == c->page && v->perf->g_mask)
         ring_put(enc, SWAP_LED, c_white, lit); /* gliding */
-    int n = arc_led(c->pos[ctl * 2 + d]);
-    int lo = 0, hi = n;
-    if (k->dest[d].dflags & E1_DF_BIPOLAR) {
-        lo = n < ARC_MID ? n : ARC_MID;
-        hi = n < ARC_MID ? ARC_MID : n;
+    uint16_t pos = c->pos[ctl * 2 + d];
+    int lo = 0, hi = arc_led(pos), leds = ARC_LEDS;
+    if ((k->dest[d].dflags & E1_DF_BIPOLAR) && k->special == E1_SP_NONE) {
+        /* all 16 LEDs (7 to 5 o'clock): the top pair lit, the arc grows out of it */
+        int b = (int)(((uint32_t)pos * 15u + E1_VMAX / 2) / E1_VMAX);
+        lo = b < 7 ? b : 7;
+        hi = b > 8 ? b : 8;
+        leds = 16;
     }
-    for (int i = 0; i < ARC_LEDS; i++)
+    for (int i = 0; i < leds; i++)
         ring_put(enc, i, rgb, (i >= lo && i <= hi) ? lit : bg);
     if (k->push == E1_PUSH_SWAP && d == 1)
         ring_put(enc, SWAP_LED, c_white, lit / 2);
@@ -539,20 +548,6 @@ static int touch_live(const e1_view_t *v)
            v->touch_ctl / E1_ENCODERS == v->ctl->page;
 }
 
-/* The morph's value: its % once A and B are stored, else what's missing;
- * A / B over the bar's ends. */
-static void morph_text(const e1_view_t *v, uint16_t pos, char *val)
-{
-    int page = v->ctl->page;
-    uint8_t set = v->perf ? v->perf->snaps.set[page] : 0;
-    if (snap_ready(v, page))
-        put_pct(val, pos);
-    else
-        put_s(val, set & E1_SNAP_A ? "set B" : set & E1_SNAP_B ? "set A" : "set A/B");
-    text(2, 44, "A", 8, 1);
-    text(W - 7, 44, "B", 8, 1);
-}
-
 /* Full screen: label (2x, 1x if wide), value (3x, 2x if wide), position
  * bar (from the left or the centre). Top right: the transport icon and,
  * tag >= 0, a SWAP knob's dest (0 / 1); the label keeps clear of them
@@ -597,43 +592,22 @@ static void big(const e1_view_t *v, const char *l, const char *val, uint16_t pos
     }
 }
 
-/* A turned knob, full screen. */
+/* A turned knob (not a special one: top_kind), full screen. */
 static void oled_touch(const e1_view_t *v)
 {
     const e1_ctl_t *c = v->ctl;
     int ctl = v->touch_ctl;
     const e1_control_t *k = &c->scene->ctl[ctl];
-    const e1_page_t *pg = &c->scene->page[c->page];
     int d = e1_ctl_shown_dest(c, ctl);
     const e1_dest_t *x = &k->dest[d];
     uint16_t pos = c->pos[ctl * 2 + d];
-    int bipolar = (x->dflags & E1_DF_BIPOLAR) && k->special == E1_SP_NONE;
-
     char l[E1_LABEL_LEN + 1], val[E1_VALUE_LEN + 8];
     put_ctl_label(l, c, ctl);
-    if (k->special == E1_SP_SNAP) { /* the morph: A at 0 %, B at 100 % */
-        morph_text(v, pos, val);
-    } else if (k->special == E1_SP_RAND && v->touch_glide) { /* held + turned: the glide */
-        put_s(l, "Glide");
-        if (!pg->rnd_glide) {
-            put_s(val, "off");
-        } else {
-            char *p = put_u(val, pg->rnd_glide / 10u);
-            *p++ = '.';
-            *p++ = (char)('0' + pg->rnd_glide % 10u);
-            put_s(p, "s");
-        }
-        pos = (uint16_t)((uint32_t)pg->rnd_glide * E1_VMAX / E1_RND_GLIDE_MAX);
-    } else if (k->special == E1_SP_RAND) { /* the amount */
-        put_s(put_u(val, pg->rnd_amt), "%");
-    } else {
-        e1_value_text(x, pos, val);
-    }
-    big(v, l, val, pos, bipolar, k->push == E1_PUSH_SWAP ? d : -1);
+    e1_value_text(x, pos, val);
+    big(v, l, val, pos, (x->dflags & E1_DF_BIPOLAR) != 0, k->push == E1_PUSH_SWAP ? d : -1);
 }
 
-/* A remote command's overlay for the current page (Random amount, morph):
- * labelled as the page's special knob if it has one. Shown while
+/* A remote Random amount or morph for the current page: shown while
  * commands keep coming, over every view but the Hold menu; a newer flash
  * message wins. */
 static int remote_live(const e1_view_t *v)
@@ -643,26 +617,75 @@ static int remote_live(const e1_view_t *v)
     return !(v->flash && v->now_ms - v->flash_ms < E1_FLASH_MS && (int32_t)(v->flash_ms - v->rmt_ms) > 0);
 }
 
-static void oled_remote(const e1_view_t *v)
+/* Random's amount / glide or the morph, live: its special knob turned,
+ * or a remote CC 112 / 114 / 115. Shown in the header, the view stays.
+ * E1_RMT_*, or 0. */
+static int top_kind(const e1_view_t *v)
+{
+    if (v->view == E1_VIEW_CONTROL && touch_live(v)) {
+        uint8_t sp = v->ctl->scene->ctl[v->touch_ctl].special;
+        return sp == E1_SP_SNAP ? E1_RMT_MORPH : sp == E1_SP_RAND ? E1_RMT_RAND : 0;
+    }
+    return remote_live(v) ? v->rmt_kind : 0;
+}
+
+/* "random 120%", "random glide 1.5s", "morph 37%" + a slider (black on the
+ * header, A at its left end, B at its right, clear of the transport icon
+ * and the unsaved dot); "morph: set A/B" until both are stored. */
+static void top_header(const e1_view_t *v, int kind)
 {
     const e1_ctl_t *c = v->ctl;
-    int rnd = v->rmt_kind == E1_RMT_RAND;
-    int k = e1_perf_special(c->scene, c->page, rnd ? E1_KIND_RAND : E1_KIND_SNAP);
-    char l[E1_LABEL_LEN + 1], val[E1_VALUE_LEN + 8];
-    if (k >= 0)
-        put_ctl_label(l, c, k);
-    else
-        put_s(l, rnd ? "Random" : "Morph");
-    uint16_t pos;
-    if (rnd) {
-        int pct = c->scene->page[c->page].rnd_amt;
-        put_s(put_u(val, (uint32_t)pct), "%");
-        pos = e1_rand_amount_pos(pct);
-    } else {
-        pos = v->perf ? e1_snap_pos(v->perf, c->page) : 0;
-        morph_text(v, pos, val);
+    const e1_page_t *pg = &c->scene->page[c->page];
+    char line[32], *p;
+    if (kind == E1_RMT_RAND) {
+        if (v->touch_glide && touch_live(v)) {
+            p = put_s(line, "random glide ");
+            if (!pg->rnd_glide) {
+                put_s(p, "off");
+            } else {
+                p = put_u(p, pg->rnd_glide / 10u);
+                *p++ = '.';
+                *p++ = (char)('0' + pg->rnd_glide % 10u);
+                put_s(p, "s");
+            }
+        } else {
+            put_s(put_u(put_s(line, "random "), pg->rnd_amt), "%");
+        }
+        header(line);
+        return;
     }
-    big(v, l, val, pos, 0, -1);
+    uint8_t set = v->perf ? v->perf->snaps.set[c->page] : 0;
+    if (!snap_ready(v, c->page)) {
+        header(set & E1_SNAP_A ? "morph: set B" : set & E1_SNAP_B ? "morph: set A" : "morph: set A/B");
+        return;
+    }
+    uint16_t pos = v->perf ? e1_snap_pos(v->perf, c->page) : 0;
+    if (v->view == E1_VIEW_CONTROL && touch_live(v)) { /* the Snapshot knob turned: its position */
+        int ctl = v->touch_ctl;
+        pos = c->pos[ctl * 2 + e1_ctl_shown_dest(c, ctl)];
+    }
+    put_pct(put_s(line, "morph "), pos);
+    header(line);
+    const int x0 = 66, x1 = W - 22;
+    fill(x0, 4, x1 - x0 + 1, 1, 0); /* the track */
+    fill(x0, 2, 1, 5, 0);
+    fill(x1, 2, 1, 5, 0);
+    int x = x0 + (int)(((uint32_t)pos * (uint32_t)(x1 - x0) + E1_VMAX / 2) / E1_VMAX);
+    fill(x - 1, 1, 3, 7, 0); /* the position */
+}
+
+/* A member's value in its cell while morphing: the unit dropped when it
+ * doesn't fit. */
+static void cell_value(char *l, const e1_ctl_t *c, int ctl)
+{
+    int d = e1_ctl_shown_dest(c, ctl);
+    e1_value_text(&c->scene->ctl[ctl].dest[d], c->pos[ctl * 2 + d], l);
+    int n = 0;
+    while (l[n])
+        n++;
+    if (text_width(l, 1, 4 * W) > CELL_W - 3) /* too wide: the whole unit goes */
+        while (n > 1 && (l[n - 1] < '0' || l[n - 1] > '9'))
+            l[--n] = 0;
 }
 
 static void oled_control(const e1_view_t *v)
@@ -670,7 +693,8 @@ static void oled_control(const e1_view_t *v)
     const e1_ctl_t *c = v->ctl;
     const e1_scene_t *s = c->scene;
     int flashing = v->flash && v->now_ms - v->flash_ms < E1_FLASH_MS;
-    if (!flashing && touch_live(v)) {
+    int top = top_kind(v);
+    if (!flashing && !top && touch_live(v)) {
         oled_touch(v);
         return;
     }
@@ -692,20 +716,29 @@ static void oled_control(const e1_view_t *v)
         }
         return;
     }
-    char line[48], *p = line;
-    if (flashing) {
-        put_s(p, v->flash);
+    if (top && !flashing) {
+        top_header(v, top);
     } else {
-        p = put_s(p, "S1  P");
-        p = put_u(p, (uint32_t)c->page + 1);
-        p = put_s(p, "  ");
-        put_label(p, s->page[c->page].title);
+        char line[48], *p = line;
+        if (flashing) {
+            put_s(p, v->flash);
+        } else {
+            p = put_s(p, "S1  P");
+            p = put_u(p, (uint32_t)c->page + 1);
+            p = put_s(p, "  ");
+            put_label(p, s->page[c->page].title);
+        }
+        header(line);
     }
-    header(line);
+    int vals = top == E1_RMT_MORPH && snap_ready(v, c->page); /* morphing: the members' values */
     grid_lines();
     for (int e = 0; e < E1_ENCODERS; e++) {
-        char l[E1_LABEL_LEN + 1];
-        put_grid_label(l, c, c->page * E1_ENCODERS + e);
+        char l[E1_VALUE_LEN + 8];
+        int ctl = c->page * E1_ENCODERS + e;
+        if (vals && e1_perf_member(s, ctl, E1_KIND_SNAP))
+            cell_value(l, c, ctl);
+        else
+            put_grid_label(l, c, ctl);
         const e1_track_t *t = track_of(v, e);
         cell(e, l, rec_lit(v, t));
         if (t && t->state == E1_TR_LOOP) { /* the loop's position, under the label */
@@ -984,13 +1017,13 @@ void ui_oled(const e1_view_t *v)
         oled_saver(v);
     else if (v->hold)
         oled_hold(v);
-    else if (remote_live(v))
-        oled_remote(v);
     else if (v->view == E1_VIEW_PAGES)
         oled_pages(v);
     else if (v->view == E1_VIEW_PRESETS)
         oled_presets(v);
     else
         oled_control(v);
+    if (!v->saver && !v->hold && v->view != E1_VIEW_CONTROL && remote_live(v))
+        top_header(v, v->rmt_kind); /* over the pages / presets header */
     api->display_present();
 }

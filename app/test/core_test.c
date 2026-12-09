@@ -1666,6 +1666,11 @@ static void test_router_perf(void)
         e1_ctl_set_pos(&ctl, e, 0, 8000);
     e1_router_events(&r, e1_ctl_midi_in(&ctl, fire, 3));
     CHECK(ctl.pos[0] != 8000 || ctl.pos[2] != 8000);
+    /* CC 108's "up" (a gate's release) fires nothing: the app lets go of the hold */
+    uint16_t held0 = ctl.pos[0], held2 = ctl.pos[2];
+    const uint8_t fire0[3] = {0xBF, 108, 0};
+    CHECK(e1_ctl_midi_in(&ctl, fire0, 3) == E1_EV_REMOTE && e1_router_events(&r, E1_EV_REMOTE) == 0 &&
+          ctl.pos[0] == held0 && ctl.pos[2] == held2);
     /* SysEx */
     e1_cmd_t amt = {E1_CMD_RAND_AMOUNT, 2, {72, 1}}, mo = {E1_CMD_MORPH, 1, {127}}, rn = {E1_CMD_RANDOM, 0, {0}};
     CHECK(e1_router_cmd(&r, &amt) == E1_OK && scene.page[0].rnd_amt == 200);

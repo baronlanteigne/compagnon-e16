@@ -276,7 +276,23 @@ int main(int argc, char **argv)
     frame(&v);
     ctl.page = 0;
     v.sp_held = -1;
+    v.touch_ctl = -1;
+    uint8_t rgb0[3], rgb1[3];
+    memcpy(rgb0, scene.ctl[0].rgb, 3);
+    memcpy(rgb1, scene.ctl[1].rgb, 3);
+    memcpy(scene.ctl[0].rgb, "\x3c\x3c\x3c", 3); /* 39: knob 1 dark grey (dim), knob 2 black (off); */
+    memset(scene.ctl[1].rgb, 0, 3);                /*     the bipolar knob at the clockwise end: LED 15 */
+    uint16_t bip_pos = ctl.pos[bip * 2];
+    ctl.pos[bip * 2] = E1_VMAX;
+    frame(&v);
+    ctl.pos[bip * 2] = 0;                          /* 40: ... and at the other end: LED 0 */
+    frame(&v);
+    ctl.pos[bip * 2] = E1_VMAX / 2;                /* 41: ... centred: the top pair */
+    frame(&v);
+    ctl.pos[bip * 2] = bip_pos;
+    memcpy(scene.ctl[0].rgb, rgb0, 3);
+    memcpy(scene.ctl[1].rgb, rgb1, 3);
     fclose(out);
-    printf("uirender: 39 frames (bipolar knob %d)\n", bip + 1);
+    printf("uirender: 42 frames (bipolar knob %d)\n", bip + 1);
     return 0;
 }

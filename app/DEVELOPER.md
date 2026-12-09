@@ -32,7 +32,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 ## Build
 
 - Host tests: `pwsh app/test/run_tests.ps1`
-- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~48 KB; data + bss 63488 of 65280 B CCM, 1792 B left) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
+- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~48 KB; data + bss 63496 of 65280 B CCM, 1784 B left) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
 - Renamed from e16ctl (Dec 8): once, in Disk mode, rename the folder `/apps/e16ctl` to `/apps/compagnon` (scenes, presets, A / B, preset names) and delete `/apps/e16ctl.e16app`. Otherwise Compagnon starts on the built-in scene; nothing is lost, the old folder stays.
 
 ## Gestures
@@ -70,7 +70,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 - Knob **Short (grid)**: optional 5-char OLED grid label (format 5, blob bytes 75–79); empty = the label's first 5. The full label still shows big while turning. .oxie16 import fills it from stock's `abbr` when that differs (`cutoff` → `cut`).
 - Bulk edit: Ctrl/Shift+click or Ctrl+A on knobs → the right panel edits them all and has **Renumber CCs** (knobOx Distribute CCs: start/step, row/column order, Dest 1/2, page range, skip used). Ctrl+Z undoes.
 - **Colour scheme** (bulk edit): Gradient (From → To, hue short / long way) · Harmony (base + complementary / split / triadic / square / analogous) · Palette (14 open sets: ColorBrewer, Turbo, Viridis, Plasma, Tailwind, Material, Flat UI, Solarized, Nord, Dracula, Gruvbox, Catppuccin). Fill repeat / blend · Spread row by row, column by column, per column, per row, diagonal · Reverse · Saturation boost `0–100 %` · Pages: this one / all 12 / all 12 with hue `+30°` a page. Preview → **Apply**; writes full-brightness RGB.
-- Rings in the grid, swatches and previews show colours as the LEDs do: only hue + saturation (the E16 squares each channel and scales the brightest to the level), so dark colours show bright and pale ones near white.
+- Rings in the grid, swatches and previews show colours as the LEDs do: hue + saturation, and brightness only below 75 % value (the E16 squares each channel and scales the brightest to the level; darker colours dim with their value, black is off). Every stock palette colour is above 75 %.
 - Preview without the device: `python -m http.server 8716 --directory app/editor` → `http://localhost:8716/?demo`.
 
 ## Looper (phase 3)
@@ -86,14 +86,14 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 - Special knobs (editor **Special**, one of each per page, no MIDI): Snapshot = morph position (ring, looper-recordable) · Random = amount. Members: editor **Takes part in** or on the device (gestures above).
 - Presets: 16 slots, whole scene, `/apps/compagnon/preset01.bin`…`preset16.bin` (788 B each). A / B and preset names: `snaps.bin`, written on SysEx `SAVE` and on leaving.
 - Preset names: 5 chars a slot, from TD (SysEx `32`, `preset_name(3, 'Verse')`, `preset_names([...])`); presets view + flashes show them.
-- Control channel: CC `102`/`103` store A/B · `104`–`107` preset list (load / as A / as B / store) · `108` random · `112` amount ± · `113` list open/scroll · `114` morph ± · `115` morph `0–127`. SysEx `01` `02` `13`–`16` `32`. Map: `spec/midi-control.md`.
+- Control channel: CC `102`/`103` store A/B · `104`–`107` preset list (load / as A / as B / store) · `108` random (held: members, 0 = let go) · `112` amount ± · `113` list open/scroll · `114` morph ± · `115` morph `0–127`. SysEx `01` `02` `13`–`16` `32`. Map: `spec/midi-control.md`.
 - Screensaver: scene setting `0–60` min (def `10`): an ouroboros, turning and drifting; any knob, Shift or remote command (PC, CC 0 / 102–117 on the control channel, SysEx but `7E`) wakes it.
 
 ## OLED
 
 - Grid: 4×4 labels, centred, dotted lines between columns: the knob's **Short** label if set, else the label's first 5 chars (Dest 2's label while a Swap knob is on Dest 2).
 - Turn / push a knob: full screen for `0.7 s`: label (2×), value (3×, 2× if wide), position bar (from the centre if bipolar), transport icon top-right. SWAP knobs: dest `1`/`2` tag top-right.
-- Remote: CC `112` / `114` / `115` (SysEx `15` / `16`) → the Random / Snapshot knob's overlay, `1.2 s` after the last message. CC `102`/`103`/`108`–`111` → flash (`snapshot A stored`, `random`, `capture on`, …).
+- Random amount / glide and morph (their knob turned, or CC `112` / `114` / `115`, SysEx `15` / `16`) → the header only, lowercase (`random 120%`, `morph 37%` + a slider), `1.2 s` after the last remote message; while morphing, member cells show their values. CC `102`/`103`/`108`–`111` → flash (`snapshot A stored`, `random`, `capture on`, …).
 
 ## SysEx from TouchDesigner
 

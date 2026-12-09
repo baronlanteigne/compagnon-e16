@@ -23,7 +23,8 @@ NAMES = ["grid", "turned: bipolar (from the scene)", "turned: custom -12.0..+12.
          "presets from Prst", "pages: Prst lit", "remote morph (CC 115)",
          "remote Random amount, page 2", "remote store A: flash", "grid: short labels Fold, SIZE",
          "presets named: Verse loaded, Drop highlighted, Outro empty", "screensaver", "screensaver +4.7 s", "screensaver +9.4 s",
-         "remote Random hold (CC 117): members", "remote Snapshot hold (CC 116), page 2"]
+         "remote Random hold (CC 117): members", "remote Snapshot hold (CC 116), page 2",
+         "K1 dark grey, K2 black; bipolar at the CW end", "bipolar at the CCW end", "bipolar centred: top pair"]
 S = 4                      # OLED scale
 RING, PITCH = 26, 64       # ring radius, spacing
 
@@ -45,7 +46,7 @@ def rings(leds):
         cx, cy = (r % 4) * PITCH + PITCH // 2, (r // 4) * PITCH + PITCH // 2
         d.ellipse([cx - 14, cy - 14, cx + 14, cy + 14], fill=(40, 40, 44))
         for i in range(16):
-            a = math.radians(112.5 + 22.5 * i)   # LED 0 ~7 o'clock, clockwise
+            a = math.radians(120 + 20 * i)       # LED 0 at 7 o'clock, clockwise to LED 15 at 5
             x, y = cx + RING * math.cos(a), cy + RING * math.sin(a)
             o = 3 * (r * 16 + i)
             # LED drive is linear light: show it in sRGB
