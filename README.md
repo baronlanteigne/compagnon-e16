@@ -33,6 +33,8 @@ All on the **control channel** (editor → Scene → Control channel; 16 in the 
 
 Relative: 1–63 up, 65–127 down (1 = +1, 127 = −1). One-shots ignore 0. A hold with no 0 lets go after 15 s idle, or on Shift.
 
+A page change also sends SysEx `F0 7D 01 <page> F7` and a status message `F0 7D 45 31 60 … F7`: both can be turned off (editor → MIDI out).
+
 SysEx `F0 7D 45 31 …`: preset name `32 <slot 0–15> <up to 5 ASCII> F7` · save `03 F7`. All commands: [`proto.h`](app/src/core/proto.h).
 
 ## TouchDesigner

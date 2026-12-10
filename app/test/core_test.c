@@ -446,6 +446,15 @@ static void test_router(void)
 
     e1_cmd_t req = {E1_CMD_STATE_REQ, 0, {0}};
     CHECK(e1_router_cmd(&r, &req) == E1_OK && e1_router_state_due(&r, &st) == 1);
+    /* state_ask: a page change sends no STATE; asking still does */
+    e1_router_state_sent(&r, &st);
+    scene.state_ask = 1;
+    e1_cmd_t c5 = {E1_CMD_PAGE, 1, {5}};
+    CHECK(e1_router_cmd(&r, &c5) == E1_OK && ctl.page == 5 && e1_router_state_due(&r, &st) == 0);
+    CHECK(e1_router_cmd(&r, &req) == E1_OK && e1_router_state_due(&r, &st) == 1 && st.page == 5);
+    e1_router_state_sent(&r, &st);
+    scene.state_ask = 0;
+    CHECK(e1_router_cmd(&r, &c) == E1_OK && e1_router_state_due(&r, &st) == 1 && st.page == 3);
 
     e1_cmd_t lab = {E1_CMD_LABEL, 8, {2, 'g', 'r', 'a', 'v', 'i', 't', 'y'}};
     CHECK(e1_router_cmd(&r, &lab) == E1_OK);

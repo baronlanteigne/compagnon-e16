@@ -108,6 +108,7 @@ def main():
     w('    E1_LM_NOSYNC, E1_LQ_BAR, 16, 0, /* looper: rec mode, quantize, length (beats), overdub */')
     w('    25, E1_SM_WRAP, 1200, /* looper: smoothing (10 ms), smoothing mode, BPM x 10 */')
     w('    10, /* screensaver (minutes) */')
+    w('    0, /* status SysEx: on every change */')
     w('    {')
     pages = sc['pages']
     for p in range(12):

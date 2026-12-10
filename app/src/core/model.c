@@ -229,6 +229,7 @@ int e1_scene_sanitize(e1_scene_t *s)
         n++;
     }
     n += clamp8(&s->ssaver, 0, E1_SSAVER_MAX, E1_SSAVER_DEFAULT);
+    n += clamp8(&s->state_ask, 0, 1, 0);
     for (int p = 0; p < E1_PAGES; p++) {
         e1_page_t *pg = &s->page[p];
         n += sanitize_text(pg->title, E1_LABEL_LEN);

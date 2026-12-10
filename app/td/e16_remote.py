@@ -235,7 +235,8 @@ def state_request():
 
 def parse(msg):
     """A received SysEx (list of ints, with or without F0 / F7) -> dict, or None.
-    STATE comes on every change (page, preset, capture, play, unsaved)."""
+    STATE comes on every change (page, preset, capture, play, unsaved),
+    unless the scene's Status SysEx is off (editor, MIDI out): then only after state_request()."""
     b = [x for x in msg if x not in (0xF0, 0xF7)]
     if len(b) >= 3 and b[0] == 0x7D and b[1] == 0x01:
         return {'type': 'page', 'page': b[2]}                  # legacy page message, 1-12

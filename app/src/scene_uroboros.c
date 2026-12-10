@@ -11,6 +11,7 @@ const e1_scene_t e1_scene_uroboros = {
     E1_LM_NOSYNC, E1_LQ_BAR, 16, 0, /* looper: rec mode, quantize, length (beats), overdub */
     25, E1_SM_WRAP, 1200, /* looper: smoothing (10 ms), smoothing mode, BPM x 10 */
     10, /* screensaver (minutes) */
+    0, /* status SysEx: on every change */
     {
         {"1", 1, 7, 100, 0},
         {"2", 2, 7, 100, 0},

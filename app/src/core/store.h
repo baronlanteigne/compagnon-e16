@@ -9,7 +9,9 @@
  *                       MSB first), pc_channel, bcast_ports, led_level,
  *                       bg_level, loop_mode, loop_quant, loop_len,
  *                       loop_odub, loop_stime, loop_smode, bpm_x10 u16,
- *                       ssaver (minutes, 0 off; format 4), reserved[4]
+ *                       ssaver (minutes, 0 off; format 4), state_ask (1:
+ *                       STATE only when asked; Dec 10, was reserved 0),
+ *                       reserved[3]
  *                       (the looper's bytes are 0 in files from before
  *                       phase 3: loop_len 0 and bpm_x10 0 read as their
  *                       defaults)

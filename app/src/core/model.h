@@ -137,6 +137,7 @@ typedef struct {
     uint8_t loop_smode;     /* E1_SM_* */
     uint16_t bpm_x10;       /* internal tempo, 400-3000 (40-300 BPM) */
     uint8_t ssaver;         /* screensaver after this many minutes untouched, 0 = off */
+    uint8_t state_ask;      /* 1: STATE (60) only as the reply to 7E, none on changes */
     e1_page_t page[E1_PAGES];
     e1_control_t ctl[E1_CONTROLS];
 } e1_scene_t;

@@ -130,11 +130,12 @@ const SCENE_KEYS = {
   pcChannel: "control channel 1-16 (Program Change = page, CC 102-117 remote), 0 = off",
   txEntry: "auto transmit on entry 0/1", txPage: "auto transmit on page switch 0/1", txPreset: "auto transmit on preset load 0/1",
   accel: "scene acceleration 0-9 (div8, div4, div2, acc0, acc1, acc2, acc3, lsp2, lsp4, lsp6)",
-  bcastPorts: "legacy page message F0 7D 01 <page> F7: port mask 0-7, 0 = off",
+  bcastPorts: "page SysEx F0 7D 01 <page> F7 on page changes: port mask 0-7 (USB 4, TRS1 1, TRS2 2), 0 = off",
   ledLevel: "LED level % 1-100", bgLevel: "unlit LED level % 0-100", ssaver: "screensaver minutes 0-60, 0 = off",
   loopMode: "looper 0 no sync, 1 free sync, 2 fixed sync", loopQuant: "0 bar, 1 beat, 2 phrase",
   loopLen: "loop length in beats 1-64", loopOdub: "overdub 0/1", loopStime: "smoothing 0-100 (x 0.01 s)",
   loopSmode: "seam 0 wrap, 1 tail", bpmX10: "tempo x10, 400-3000",
+  stateAsk: "status SysEx (60): 0 on every change, 1 only when a host asks (7E)",
 };
 export const SCENE_DOC = SCENE_KEYS;
 
@@ -233,7 +234,7 @@ export function editPage(X, s, p, f) {
 
 const SCENE_RANGES = { pcChannel: [0, 16], txEntry: [0, 1], txPage: [0, 1], txPreset: [0, 1], accel: [0, 9], bcastPorts: [0, 7],
   ledLevel: [1, 100], bgLevel: [0, 100], ssaver: [0, 60], loopMode: [0, 2], loopQuant: [0, 2], loopLen: [1, 64],
-  loopOdub: [0, 1], loopStime: [0, 100], loopSmode: [0, 1], bpmX10: [400, 3000] };
+  loopOdub: [0, 1], loopStime: [0, 100], loopSmode: [0, 1], bpmX10: [400, 3000], stateAsk: [0, 1] };
 export function editScene(X, s, f) {
   for (const [k, v] of Object.entries(f)) {
     if (v === undefined) continue;

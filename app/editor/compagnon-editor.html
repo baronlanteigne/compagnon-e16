@@ -104,6 +104,17 @@ button.small { padding: 3px 8px; }
 .colrow input[type=color] { width: 44px; height: 44px; padding: 0; border: 1px solid var(--edge); border-radius: 6px; background: none; flex: none; }
 .swatches { display: grid; grid-template-columns: repeat(16, 14px); gap: 2px; }
 .sw { width: 14px; height: 14px; padding: 0; border: 0; border-radius: 2px; }
+details.sect { border-top: 1px solid var(--edge); }
+details.sect:first-child { border-top: 0; }
+details.sect > summary { list-style: none; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 7px;
+  font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; padding: 9px 0; }
+details.sect > summary::-webkit-details-marker { display: none; }
+details.sect > summary::before { content: "\25B8"; font-size: 10px; transition: transform .12s; }
+details.sect[open] > summary::before { transform: rotate(90deg); }
+details.sect > summary:hover { color: var(--fg); }
+details.sect[open] { padding-bottom: 6px; }
+.panel .sectbar { display: flex; justify-content: flex-end; gap: 4px; margin: -4px 0 0; }
+.panel .sectbar button { padding: 1px 7px; font-size: 11px; }
 details.scheme { border: 1px solid var(--edge); border-radius: 8px; padding: 6px 8px 2px; margin: 2px 0 10px; background: var(--panel2); }
 details.scheme summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
 .scheme input[type=color] { width: 100%; height: 28px; padding: 0; border: 1px solid var(--edge); border-radius: 5px; background: none; }
@@ -361,7 +372,7 @@ globalThis.E1 = (() => {
   function defaultScene() {
     const s = { title: "default", accel: ACC_ACC0, txEntry: 0, txPage: 1, txPreset: 0,
       pcChannel: 0, bcastPorts: PORT_ALL, ledLevel: LED_DEFAULT, bgLevel: BG_DEFAULT, ...LOOPER_DEFAULTS,
-      ssaver: SSAVER_DEFAULT, pages: [], ctls: [] };
+      ssaver: SSAVER_DEFAULT, stateAsk: 0, pages: [], ctls: [] };
     for (let p = 0; p < PAGES; p++)
       s.pages.push({ title: "P" + (p + 1), channel: p + 1, ports: PORT_USB, rndAmt: RND_AMT_DEFAULT, rndGlide: 0 });
     for (let c = 0; c < CTLS; c++) {
@@ -415,6 +426,7 @@ globalThis.E1 = (() => {
     n += clamp8(s, "loopSmode", 0, SM_COUNT - 1, 0);
     n += clamp8(s, "bpmX10", BPM_MIN, BPM_MAX, BPM_DEFAULT);
     n += clamp8(s, "ssaver", 0, SSAVER_MAX, SSAVER_DEFAULT);
+    n += clamp8(s, "stateAsk", 0, 1, 0);
     for (const pg of s.pages) {
       n += fixLabel(pg, "title");
       n += clamp8(pg, "channel", 1, 16, 1);
@@ -480,6 +492,7 @@ globalThis.E1 = (() => {
       .forEach((v, i) => { b[10 + i] = v & 255; });
     put16(b, 25, s.bpmX10);
     b[27] = s.ssaver & 255;
+    b[28] = s.stateAsk & 255; /* STATE only when asked (Dec 10; reserved 0 before) */
     s.pages.forEach((pg, p) => {
       const o = OFF_PAGES + p * PAGE_SIZE;
       putLabel(b, o, pg.title);
@@ -536,7 +549,7 @@ globalThis.E1 = (() => {
       ledLevel: v1 ? LED_DEFAULT : b[17], bgLevel: v1 ? BG_DEFAULT : b[18],
       /* the looper's bytes: 0 before phase 3 (length and tempo then read as their defaults) */
       loopMode: b[19], loopQuant: b[20], loopLen: b[21] || LOOP_LEN_DEFAULT, loopOdub: b[22], loopStime: b[23],
-      loopSmode: b[24], bpmX10: get16(b, 25) || BPM_DEFAULT, ssaver: v4 ? b[27] : SSAVER_DEFAULT, pages: [], ctls: [] };
+      loopSmode: b[24], bpmX10: get16(b, 25) || BPM_DEFAULT, ssaver: v4 ? b[27] : SSAVER_DEFAULT, stateAsk: v4 ? b[28] : 0, pages: [], ctls: [] };
     for (let p = 0; p < PAGES; p++) {
       const o = OFF_PAGES + p * PAGE_SIZE;
       s.pages.push({ title: getLabel(b, o), channel: b[o + 10], ports: b[o + 11],
@@ -888,7 +901,7 @@ globalThis.E1 = (() => {
     const s = { title: oxStr(get(sc, "title", name)), accel: acc === 10 ? 3 : acc,
       txEntry: get(sc, "transmitOnSceneEntry", 0) ? 1 : 0, txPage: get(sc, "transmitOnPageSwitch", 0) ? 1 : 0,
       txPreset: get(sc, "transmitOnPresetLoad", 0) ? 1 : 0, pcChannel,
-      ledLevel: LED_DEFAULT, bgLevel: BG_DEFAULT, ...LOOPER_DEFAULTS, ssaver: SSAVER_DEFAULT,
+      ledLevel: LED_DEFAULT, bgLevel: BG_DEFAULT, ...LOOPER_DEFAULTS, ssaver: SSAVER_DEFAULT, stateAsk: 0,
       bcastPorts: JSON.stringify(get(sc, "code", {})).includes("knobOxPages") ? 7 : 0, pages: [], ctls: [] };
     const pages = Array.isArray(sc.pages) ? sc.pages : [];
     let nav = 0;
@@ -1086,33 +1099,55 @@ globalThis.E1 = (() => {
   const chOpts = range(16).map((i) => [i + 1, "Channel " + (i + 1)]);
 
   /* ---- panels ---- */
+  /* The left panel's parts fold; each remembers whether it's open. */
+  const SECTS = { scene: 1, out: 1, leds: 0, looper: 0, page: 1 };
+  const sectOpen = (k) => ls.get("sect." + k, String(SECTS[k])) === "1";
+  function sect(k, title, ...kids) {
+    const d = h("details", { class: "sect", open: sectOpen(k) }, h("summary", {}, title), ...kids);
+    d.ontoggle = () => ls.set("sect." + k, d.open ? "1" : "0");
+    return d;
+  }
+  function allSects(open) {
+    for (const k of Object.keys(SECTS)) ls.set("sect." + k, open ? "1" : "0");
+    renderScene();
+  }
+
   function renderScene() {
     const s = S.scene, pg = s.pages[S.page];
     fillPanel("scenePanel",
-      h("h2", {}, "Scene"),
+      h("div", { class: "sectbar" },
+        h("button", { class: "small", title: "Open every part", onclick: () => allSects(true) }, "+ all"),
+        h("button", { class: "small", title: "Fold every part", onclick: () => allSects(false) }, "− all")),
+      sect("scene", "Scene",
       field("Title", txt(s.title, (v) => { s.title = v; changed(); })),
       field("Encoder mode", sel(N.accel.slice(0, 10).map((t, i) => [i, t]), s.accel,
         (v) => { s.accel = v; changed(); renderControl(); }), "For knobs set to “Scene”."),
-      h("div", { class: "field" }, h("label", {}, "Auto transmit"),
-        chk("on scene entry", s.txEntry, (v) => { s.txEntry = v; changed(); }),
-        chk("on page switch", s.txPage, (v) => { s.txPage = v; changed(); }),
-        chk("on preset load", s.txPreset, (v) => { s.txPreset = v; changed(); })),
       field("Control channel", sel([[0, "Off"], ...chOpts], s.pcChannel,
         (v) => { s.pcChannel = v; changed(); renderControl(); }),
         "On this channel: Program Change picks the page, Bank Select (CC 0) the scene, CC 109 / 110 / 111 " +
         "toggle capture / play and clear the loops, CC 102 / 103 store snapshot A / B, 108 fires Random (held: tap knobs in / out), " +
         "114 / 115 move the morph, 116 / 117 held = the Snapshot / Random knob held (tap knobs in / out). " +
-        "CC 102–117 here are commands, never knob feedback."),
-      field("Page broadcast", sel(N.ports.map((t, i) => [i, i ? t : "Off"]), s.bcastPorts,
-        (v) => { s.bcastPorts = v; changed(); }), "Sends F0 7D 01 ‹page› F7 on page changes, like stock's knobOxPages."),
+        "CC 102–117 here are commands, never knob feedback.")),
+      sect("out", "MIDI out",
+      h("div", { class: "field" }, h("label", {}, "Auto transmit: every knob's value"),
+        chk("on scene entry", s.txEntry, (v) => { s.txEntry = v; changed(); }),
+        chk("on page switch (that page's knobs)", s.txPage, (v) => { s.txPage = v; changed(); }),
+        chk("on preset load", s.txPreset, (v) => { s.txPreset = v; changed(); })),
+      field("Page SysEx", sel(N.ports.map((t, i) => [i, i ? t : "Off"]), s.bcastPorts,
+        (v) => { s.bcastPorts = v; changed(); }), "F0 7D 01 ‹page› F7 on every page change, like stock's knobOxPages script. Off if nothing reads it."),
+      h("div", { class: "field" }, h("label", {}, "Status SysEx (USB)"),
+        chk("on every change", !s.stateAsk, (v) => { s.stateAsk = v ? 0 : 1; changed(); }),
+        h("div", { class: "hint" }, "F0 7D 45 31 60 … when the page, preset, looper or unsaved state changes. " +
+          "Off: only when a host asks (7E); the editor then doesn't follow the E16's page by itself."))),
+      sect("leds", "LEDs & screen",
       field("LED brightness", slider(s.ledLevel, 1, 100, (v) => { s.ledLevel = v; changed(); }),
         "The lit part of the rings. Perceptual: 50% looks about half as bright."),
       field("Background", slider(s.bgLevel, 0, 100, (v) => { s.bgLevel = v; changed(); }),
         "The unlit part of the rings, relative to the brightness above. Lower = more contrast; 0 = off."),
       field("Screensaver (minutes)", num(s.ssaver, 0, X.SSAVER_MAX, (v) => { s.ssaver = v; changed(); }),
-        "An ouroboros on the OLED after this long untouched (1–60); 0 = off. Any knob or Shift wakes it."),
-      ...looperFields(s),
-      h("h2", {}, `Page ${S.page + 1}`),
+        "An ouroboros on the OLED after this long untouched (1–60); 0 = off. Any knob or Shift wakes it.")),
+      sect("looper", "Looper", ...looperFields(s)),
+      sect("page", `Page ${S.page + 1}`,
       field("Title", txt(pg.title, (v) => { pg.title = v; changed(); })),
       row(field("Channel", sel(chOpts, pg.channel, (v) => { pg.channel = v; changed(); renderControl(); })),
         field("Ports", sel(N.ports.map((t, i) => [i, t]), pg.ports, (v) => { pg.ports = v; changed(); renderControl(); }))),
@@ -1120,7 +1155,7 @@ globalThis.E1 = (() => {
       row(field("Random amount (%)", num(pg.rndAmt, 1, X.RND_AMT_MAX, (v) => { pg.rndAmt = v; changed(); })),
         field("Random glide (s)", glideIn(pg))),
       h("div", { class: "hint" }, "Random moves each knob in it up to ± this % of half its range (200 % = anywhere); " +
-        "glide ramps there, 0 = jump. The page's Random knob sets the amount too (hold it + turn: the glide)."));
+        "glide ramps there, 0 = jump. The page's Random knob sets the amount too (hold it + turn: the glide).")));
   }
 
   /* Random's glide: 0-5 s in 0.1 s steps (stored in tenths) */
@@ -1169,7 +1204,6 @@ globalThis.E1 = (() => {
       changed();
     };
     return [
-      h("h2", {}, "Looper"),
       row(field("Rec mode", sel(N.loopMode.map((t, i) => [i, t]), mode, (v) => { s.loopMode = v; changed(); renderScene(); })),
         quantOpts ? field("Quantize", sel(quantOpts, quantVal, (v) => { s.loopQuant = v; changed(); })) : null),
       mode === 2 ? row(field("Length", sel(lenOpts, s.loopLen, (v) => { s.loopLen = v; changed(); })),
@@ -1368,7 +1402,7 @@ globalThis.E1 = (() => {
       h("div", { class: "hint", style: "margin: -6px 0 9px" },
         "Label: up to 10 characters, shown big while turning. Short: the OLED grid's 5; empty = the label's first 5 (shown greyed)."),
       field("Colour", h("div", { class: "colrow" }, col, sw),
-        "Rings show hue and saturation only: dark colours light up full. Gradients and palettes: select 2+ knobs (Ctrl+A: the page)."),
+        "Rings show hue and saturation; below 75 % brightness a colour dims, black is off. Gradients and palettes: select 2+ knobs (Ctrl+A: the page)."),
       field("Special", sel(N.special.map((t, i) => [i, t]), k.special, (v) => { setSpecial(k, v); changed(); renderControl(); })),
       ...(k.special ? specialBox(k) : [
         row(field("Push", sel(N.push.map((t, i) => [i, t]), k.push, (v) => { k.push = v; changed(); renderControl(); })),

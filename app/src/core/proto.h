@@ -34,7 +34,7 @@
  * E16 -> host:
  *   60 STATE  scene, page, preset (7F = none), capture 0/1, playing 0/1,
  *             unsaved 0/1; on every change of one of them and as the reply
- *             to 7E
+ *             to 7E (the scene's state_ask: only as the reply to 7E)
  *   70 ACK    cmd, err: the reply to every host command, 7E included (sent
  *             before its STATE). err: 0 OK, 1 BAD_MSG, 2 BAD_CMD, 3 BAD_ARG,
  *             4 NOT_YET (a later phase), 5 NOT_STAGED, 6 BAD_BLOB,

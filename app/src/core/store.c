@@ -122,6 +122,7 @@ static void encode_head(const e1_scene_t *s, uint8_t *blob)
     p[24] = s->loop_smode;
     put16(p + 25, s->bpm_x10);
     p[27] = s->ssaver;
+    p[28] = s->state_ask;
     for (int pg = 0; pg < E1_PAGES; pg++) {
         p = blob + E1_BLOB_PAGES + pg * E1_BLOB_PAGE_SIZE;
         put_bytes(p, s->page[pg].title, E1_LABEL_LEN);
@@ -229,6 +230,7 @@ int e1_store_decode(const uint8_t *blob, uint32_t len, uint32_t fmt, e1_scene_t 
     if (!s->bpm_x10)
         s->bpm_x10 = E1_BPM_DEFAULT;
     s->ssaver = v4 ? p[27] : (uint8_t)E1_SSAVER_DEFAULT;
+    s->state_ask = v4 ? p[28] : 0; /* a reserved 0 before Dec 10 */
     for (int pg = 0; pg < E1_PAGES; pg++) {
         p = blob + E1_BLOB_PAGES + pg * E1_BLOB_PAGE_SIZE;
         get_bytes(s->page[pg].title, p, E1_LABEL_LEN);
