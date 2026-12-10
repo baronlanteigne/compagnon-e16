@@ -53,6 +53,12 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $node "$root\test\editor_codec_test.mjs" $dump $ref
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# The MCP server (app/mcp) against the simulated E16 (needs npm install in app/mcp).
+if (Test-Path "$root\mcp\node_modules") {
+    & $node "$root\mcp\test.mjs"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} else { Write-Host 'mcp: skipped (npm install in app/mcp)' }
+
 # ui.c on the host: build-host/uirender.png shows the OLED frames and rings.
 $sdk = Join-Path $root '..\reference\e16-sdk-examples'
 $usrc = @("$root\test\uirender.c", "$root\src\ui.c", "$sdk\src\ui\font.c") +

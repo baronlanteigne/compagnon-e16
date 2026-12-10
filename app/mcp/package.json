@@ -1,0 +1,26 @@
+{
+  "name": "compagnon-mcp",
+  "version": "0.1.0",
+  "description": "MCP server: an agent reads, edits and sends compagnon scenes on the OXI E16",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "main": "server.mjs",
+  "bin": {
+    "compagnon-mcp": "server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "optionalDependencies": {
+    "@julusian/midi": "^3.9.0"
+  }
+}

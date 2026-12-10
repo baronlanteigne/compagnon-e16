@@ -39,6 +39,17 @@ SysEx `F0 7D 45 31 …`: preset name `32 <slot 0–15> <up to 5 ASCII> F7` · sa
 
 [`app/td/e16_remote.py`](app/td/e16_remote.py): every command as a function (`random_hold(True)`, `morph(64)`, `preset_name(5, 'Verse')`). Example patch: [`TouchDesigner/BNK16_to_E16.toe`](TouchDesigner/BNK16_to_E16.toe).
 
+## Agent control (MCP)
+
+[`app/mcp`](app/mcp): an MCP server, so an agent (Claude Code, Claude Desktop…) reads, edits, checks and sends scenes as the editor does.
+
+```
+cd app/mcp; npm install
+claude mcp add compagnon -- node <full path>/app/mcp/server.mjs
+```
+
+`e16_connect` with `demo: true` tries it without an E16. Windows: one app per MIDI port, so close the web editor (or TouchDesigner's E16 port) first.
+
 ## Build
 
 [`app/DEVELOPER.md`](app/DEVELOPER.md).

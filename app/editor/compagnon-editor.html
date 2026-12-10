@@ -204,7 +204,7 @@ globalThis.E1 = (() => {
   const CMD = {
     PRESET_LOAD: 0x01, PRESET_STORE: 0x02, SAVE: 0x03, CAPTURE: 0x10, PLAY: 0x11, CLEAR: 0x12,
     SNAP_STORE: 0x13, RANDOM: 0x14, RAND_AMOUNT: 0x15, MORPH: 0x16,
-    SCENE: 0x20, PAGE: 0x21, LABEL: 0x30, COLOUR: 0x31,
+    SCENE: 0x20, PAGE: 0x21, LABEL: 0x30, COLOUR: 0x31, PRESET_NAME: 0x32,
     HELLO: 0x40, READ: 0x41, WRITE: 0x42, COMMIT: 0x43, STATE: 0x60, ACK: 0x70, STATE_REQ: 0x7E,
   };
   const ERR = { OK: 0, BAD_MSG: 1, BAD_CMD: 2, BAD_ARG: 3, NOT_YET: 4, NOT_STAGED: 5, BAD_BLOB: 6, BUSY: 7, IO: 8 };
@@ -833,7 +833,7 @@ globalThis.E1 = (() => {
         page = m.data[0];
         return [ack(cmd, ERR.OK), stateMsg()];
       }
-      return [ack(cmd, cmd === CMD.SCENE || cmd === CMD.LABEL || cmd === CMD.COLOUR ? ERR.OK : ERR.NOT_YET)];
+      return [ack(cmd, [CMD.SCENE, CMD.LABEL, CMD.COLOUR, CMD.PRESET_NAME].includes(cmd) ? ERR.OK : ERR.NOT_YET)];
     }
     return { receive, blob: () => live.slice(), setPage(p) { page = p; return stateMsg(); } };
   }
