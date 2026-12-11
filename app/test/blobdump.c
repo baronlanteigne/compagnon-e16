@@ -165,7 +165,7 @@ static int dump(const char *dir)
     k[5 * E1_BLOB_CTL_SIZE + 9] = 0xFF;
     k[6 * E1_BLOB_CTL_SIZE + E1_BLOB_DEST_SIZE + 5] = 9; /* ctl 6 dest 2 display */
     k[7 * E1_BLOB_CTL_SIZE + 61] = 5;                   /* ctl 7 push */
-    k[8 * E1_BLOB_CTL_SIZE + 62] = 11;                  /* ctl 8 accel */
+    k[8 * E1_BLOB_CTL_SIZE + 62] = E1_ACC_COUNT;        /* ctl 8 accel */
     k[9 * E1_BLOB_CTL_SIZE + 1] = 99;                   /* ctl 9 channel */
     k[10 * E1_BLOB_CTL_SIZE + 3] = 200;                 /* ctl 10 CC number */
     k[11 * E1_BLOB_CTL_SIZE + 64] = 'x';                /* ctl 11 label2: "x", NUL, junk */

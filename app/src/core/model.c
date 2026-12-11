@@ -210,7 +210,11 @@ static int sanitize_text(char *l, int len)
 int e1_scene_sanitize(e1_scene_t *s)
 {
     int n = sanitize_text(s->title, E1_LABEL_LEN);
-    n += clamp8(&s->accel, 0, E1_ACC_COUNT - 2, E1_ACC_ACC0); /* never SCENE */
+    n += clamp8(&s->accel, 0, E1_ACC_COUNT - 1, E1_ACC_ACC0);
+    if (s->accel == E1_ACC_SCENE) { /* never SCENE */
+        s->accel = E1_ACC_ACC0;
+        n++;
+    }
     n += clamp8(&s->tx_entry, 0, 1, 0);
     n += clamp8(&s->tx_page, 0, 1, 0);
     n += clamp8(&s->tx_preset, 0, 1, 0);

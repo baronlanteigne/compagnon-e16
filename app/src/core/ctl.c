@@ -117,14 +117,49 @@ static uint32_t set_from_hand(e1_ctl_t *c, int ctl, int d, uint16_t pos)
     return E1_EV_VALUES;
 }
 
+/* Fine's grid: the output values of the finest dest a turn moves (the
+ * widest |max - min|); a special knob, or nothing active: 1024. */
+static int32_t fine_span(const e1_ctl_t *c, int ctl, int d)
+{
+    int32_t best = 0;
+    if (c->scene->ctl[ctl].special == E1_SP_NONE) {
+        int first = ctl * 2, last = ctl * 2 + 1;
+        if (is_swap(c, ctl))
+            first = last = ctl * 2 + d;
+        for (int s = first; s <= last; s++) {
+            if (!slot_active(c, s))
+                continue;
+            const e1_dest_t *x = dest_of(c, s);
+            int32_t span = (int32_t)x->max - (int32_t)x->min;
+            if (span < 0)
+                span = -span;
+            if (span > best)
+                best = span;
+        }
+    }
+    return best ? best : 1024;
+}
+
 uint32_t e1_ctl_turn(e1_ctl_t *c, int enc, int steps, uint32_t now_ms)
 {
     if (enc < 0 || enc >= E1_ENCODERS || steps == 0)
         return 0;
     int ctl = c->page * E1_ENCODERS + enc;
     int d = e1_ctl_shown_dest(c, ctl);
-    int32_t delta = e1_accel_delta(&c->acc[enc], e1_ctl_accel(c->scene, ctl), steps, now_ms);
-    int32_t p = (int32_t)c->pos[ctl * 2 + d] + delta;
+    uint8_t mode = e1_ctl_accel(c->scene, ctl);
+    int32_t p = (int32_t)c->pos[ctl * 2 + d];
+    if (mode == E1_ACC_FINE) { /* in the finest dest's output values, back onto its grid */
+        int32_t span = fine_span(c, ctl, d);
+        int32_t v = (p * span + (int32_t)E1_VMAX / 2) / (int32_t)E1_VMAX;
+        v += e1_accel_fine(&c->acc[enc], steps, now_ms, span);
+        if (v < 0)
+            v = 0;
+        if (v > span)
+            v = span;
+        p = (v * (int32_t)E1_VMAX + span / 2) / span;
+    } else {
+        p += e1_accel_delta(&c->acc[enc], mode, steps, now_ms);
+    }
     if (p < 0)
         p = 0;
     if (p > (int32_t)E1_VMAX)

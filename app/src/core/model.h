@@ -52,8 +52,9 @@ enum { E1_DISP_127, E1_DISP_100, E1_DISP_1000, E1_DISP_9999, E1_DISP_CUSTOM, E1_
 #define E1_BG_DEFAULT 29u  /* of the lit level: ~1/12 */
 
 /* Encoder modes, stock's names. SCENE = follow the scene's mode. */
+/* FINE isn't a stock mode (accel.h); after SCENE so stored values stay. */
 enum { E1_ACC_DIV8, E1_ACC_DIV4, E1_ACC_DIV2, E1_ACC_ACC0, E1_ACC_ACC1, E1_ACC_ACC2, E1_ACC_ACC3,
-       E1_ACC_LSP2, E1_ACC_LSP4, E1_ACC_LSP6, E1_ACC_SCENE, E1_ACC_COUNT };
+       E1_ACC_LSP2, E1_ACC_LSP4, E1_ACC_LSP6, E1_ACC_SCENE, E1_ACC_FINE, E1_ACC_COUNT };
 
 typedef struct {
     uint8_t type;     /* E1_T_* */

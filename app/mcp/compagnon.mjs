@@ -41,7 +41,7 @@ const TYPES = ["off", "cc7", "cc14"];
 const PUSHES = ["none", "swap", "anchor"];
 const SPECIALS = ["none", "snapshot", "random"];
 const DISPLAYS = ["0-127", "0-100", "0-1000", "0-9999", "custom", "onoff", "raw"];
-const ACCELS = ["div8", "div4", "div2", "acc0", "acc1", "acc2", "acc3", "lsp2", "lsp4", "lsp6", "scene"];
+const ACCELS = ["div8", "div4", "div2", "acc0", "acc1", "acc2", "acc3", "lsp2", "lsp4", "lsp6", "scene", "fine"];
 export const ENUMS = { type: TYPES, push: PUSHES, special: SPECIALS, display: DISPLAYS, accel: ACCELS };
 
 function enumIn(list, v, what) {
@@ -133,7 +133,7 @@ const SCENE_KEYS = {
   title: "scene title (10 chars)",
   pcChannel: "control channel 1-16 (Program Change = page, CC 102-117 remote), 0 = off",
   txEntry: "auto transmit on entry 0/1", txPage: "auto transmit on page switch 0/1", txPreset: "auto transmit on preset load 0/1",
-  accel: "scene acceleration 0-9 (div8, div4, div2, acc0, acc1, acc2, acc3, lsp2, lsp4, lsp6)",
+  accel: "scene encoder mode: div8, div4, div2, acc0, acc1, acc2, acc3, lsp2, lsp4, lsp6, fine (slow = one value a step, full 14-bit; fast = up to 1/16 of the range), or its number 0-9 / 11",
   bcastPorts: "page SysEx F0 7D 01 <page> F7 on page changes: port mask 0-7 (USB 4, TRS1 1, TRS2 2), 0 = off",
   ledLevel: "LED level % 1-100", bgLevel: "unlit LED level % 0-100", ssaver: "screensaver minutes 0-60, 0 = off",
   loopMode: "looper 0 no sync, 1 free sync, 2 fixed sync", loopQuant: "0 bar, 1 beat, 2 phrase",
@@ -236,13 +236,18 @@ export function editPage(X, s, p, f) {
   }
 }
 
-const SCENE_RANGES = { pcChannel: [0, 16], txEntry: [0, 1], txPage: [0, 1], txPreset: [0, 1], accel: [0, 9], bcastPorts: [0, 7],
+const SCENE_RANGES = { pcChannel: [0, 16], txEntry: [0, 1], txPage: [0, 1], txPreset: [0, 1], bcastPorts: [0, 7],
   ledLevel: [1, 100], bgLevel: [0, 100], ssaver: [0, 60], loopMode: [0, 2], loopQuant: [0, 2], loopLen: [1, 64],
   loopOdub: [0, 1], loopStime: [0, 100], loopSmode: [0, 1], bpmX10: [400, 3000], stateAsk: [0, 1] };
 export function editScene(X, s, f) {
   for (const [k, v] of Object.entries(f)) {
     if (v === undefined) continue;
     if (k === "title") s.title = ascii(v, X.LABEL, "title");
+    else if (k === "accel") {
+      const i = enumIn(ACCELS, typeof v === "string" && /^\d+$/.test(v) ? Number(v) : v, "accel");
+      if (i === X.ACC_SCENE) throw new Error("accel: the scene's mode can't be scene");
+      s.accel = i;
+    }
     else if (SCENE_RANGES[k]) s[k] = int(v, ...SCENE_RANGES[k], k);
     else throw new Error(`scene: no setting "${k}" (${Object.keys(SCENE_KEYS).join(", ")})`);
   }

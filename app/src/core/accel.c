@@ -3,7 +3,7 @@
 #include "model.h"
 
 /* Position units per step, by mode (E1_ACC_* order). */
-static const uint16_t base_units[E1_ACC_COUNT - 1] = {
+static const uint16_t base_units[E1_ACC_SCENE] = {
     E1_STEP_BASE / 8, E1_STEP_BASE / 4, E1_STEP_BASE / 2,       /* Div8 Div4 Div2 */
     E1_STEP_BASE, E1_STEP_BASE, E1_STEP_BASE, E1_STEP_BASE,      /* Acc0-Acc3 */
     E1_STEP_BASE * 2, E1_STEP_BASE * 4, E1_STEP_BASE * 6,        /* LSp2 LSp4 LSp6 */
@@ -22,15 +22,29 @@ void e1_accel_reset(e1_accel_t *a)
     a->dir = 0;
 }
 
-int32_t e1_accel_delta(e1_accel_t *a, uint8_t mode, int steps, uint32_t now_ms)
+/* Fine: position units a step by speed (steps / s), linear between the
+ * points; none below the first (one output value a step), E1_FINE_CAP
+ * from the last. First guess. */
+static const uint16_t fine_rate[] = {10, 20, 30, 45, 65, 90};
+static const uint16_t fine_units[] = {0, 8, 32, 128, 384, E1_FINE_CAP};
+#define FINE_POINTS (int)(sizeof fine_rate / sizeof fine_rate[0])
+
+static uint32_t fine_curve(uint32_t rate)
 {
-    if (steps == 0)
+    if (rate <= fine_rate[0])
         return 0;
-    if (mode >= E1_ACC_SCENE)
-        mode = E1_ACC_ACC0;
+    for (int i = 1; i < FINE_POINTS; i++)
+        if (rate < fine_rate[i])
+            return fine_units[i - 1] +
+                   (fine_units[i] - fine_units[i - 1]) * (rate - fine_rate[i - 1]) / (fine_rate[i] - fine_rate[i - 1]);
+    return E1_FINE_CAP;
+}
+
+/* steps read at now_ms: updates the speed and direction, returns |steps|. */
+static uint32_t track(e1_accel_t *a, int steps, uint32_t now_ms)
+{
     int8_t dir = steps > 0 ? 1 : -1;
     uint32_t n = (uint32_t)(steps > 0 ? steps : -steps);
-
     uint32_t dt = now_ms - a->last_ms;
     if (dir != a->dir || dt > E1_ACCEL_IDLE_MS) {
         a->rate = 0;
@@ -42,6 +56,31 @@ int32_t e1_accel_delta(e1_accel_t *a, uint8_t mode, int steps, uint32_t now_ms)
     }
     a->dir = dir;
     a->last_ms = now_ms;
+    return n;
+}
+
+int32_t e1_accel_fine(e1_accel_t *a, int steps, uint32_t now_ms, int32_t span)
+{
+    if (steps == 0)
+        return 0;
+    uint32_t n = track(a, steps, now_ms);
+    if (span < 1)
+        span = 1;
+    uint32_t per = fine_curve(a->rate) * (uint32_t)span / E1_VMAX; /* output values a step */
+    if (per < 1)
+        per = 1;
+    int32_t d = (int32_t)(n * per);
+    return a->dir > 0 ? d : -d;
+}
+
+int32_t e1_accel_delta(e1_accel_t *a, uint8_t mode, int steps, uint32_t now_ms)
+{
+    if (steps == 0)
+        return 0;
+    if (mode >= E1_ACC_SCENE)
+        mode = E1_ACC_ACC0;
+    int8_t dir = steps > 0 ? 1 : -1;
+    uint32_t n = track(a, steps, now_ms);
 
     uint32_t mult = 100;
     if (mode >= E1_ACC_ACC1 && mode <= E1_ACC_ACC3 && a->rate > RATE_FLOOR) {

@@ -219,7 +219,7 @@ globalThis.E1 = (() => {
   const PAGES = 12, ENC = 16, CTLS = PAGES * ENC, LABEL = 10;
   const T_OFF = 0, T_CC7 = 1, T_CC14 = 2, T_COUNT = 3;
   const PUSH_NONE = 0, PUSH_SWAP = 1, PUSH_ANCHOR = 2, PUSH_COUNT = 3;
-  const DISP_127 = 0, DISP_CUSTOM = 4, DISP_COUNT = 7, ACC_ACC0 = 3, ACC_SCENE = 10, ACC_COUNT = 11;
+  const DISP_127 = 0, DISP_CUSTOM = 4, DISP_COUNT = 7, ACC_ACC0 = 3, ACC_SCENE = 10, ACC_FINE = 11, ACC_COUNT = 12;
   const PORT_USB = 4, PORT_ALL = 7, DF_BIPOLAR = 1, UNIT_LEN = 3, VALUE_LEN = 12;
   /* phase 6 (spec/phase6.md): special knobs, who takes part, Random, the screensaver */
   const CF_NO_RANDOM = 1, CF_NO_SNAP = 2, SP_NONE = 0, SP_SNAP = 1, SP_RAND = 2, SP_COUNT = 3;
@@ -250,7 +250,7 @@ globalThis.E1 = (() => {
     type: ["Off", "CC 7-bit", "CC 14-bit"],
     push: ["None", "Swap Dest 1 / Dest 2", "Set to anchor"],
     display: ["0–127", "0–100", "0–1000", "0–9999", "Custom…", "On / Off", "Raw"],
-    accel: ["Div8", "Div4", "Div2", "Acc0", "Acc1", "Acc2", "Acc3", "LSp2", "LSp4", "LSp6", "Scene"],
+    accel: ["Div8", "Div4", "Div2", "Acc0", "Acc1", "Acc2", "Acc3", "LSp2", "LSp4", "LSp6", "Scene", "Fine"],
     loopMode: ["No Sync", "Free Sync", "Fixed Sync"],
     loopQuant: ["Bar", "Beat", "Phrase (4 bars)"],
     loopSmode: ["Wrap (cross-fade)", "Tail (ramp)"],
@@ -435,7 +435,8 @@ globalThis.E1 = (() => {
   }
   function sanitize(s) {
     let n = fixLabel(s, "title");
-    n += clamp8(s, "accel", 0, ACC_COUNT - 2, ACC_ACC0);
+    n += clamp8(s, "accel", 0, ACC_COUNT - 1, ACC_ACC0);
+    if (s.accel === ACC_SCENE) { s.accel = ACC_ACC0; n++; } /* never Scene */
     n += clamp8(s, "txEntry", 0, 1, 0);
     n += clamp8(s, "txPage", 0, 1, 0);
     n += clamp8(s, "txPreset", 0, 1, 0);
@@ -958,7 +959,7 @@ globalThis.E1 = (() => {
   }
 
   return {
-    PAGES, ENC, CTLS, LABEL, ABBR, T_OFF, T_CC7, T_CC14, PUSH_NONE, PUSH_SWAP, PUSH_ANCHOR, ACC_SCENE,
+    PAGES, ENC, CTLS, LABEL, ABBR, T_OFF, T_CC7, T_CC14, PUSH_NONE, PUSH_SWAP, PUSH_ANCHOR, ACC_SCENE, ACC_FINE,
     CF_NO_RANDOM, CF_NO_SNAP, SP_NONE, SP_SNAP, SP_RAND, SSAVER_DEFAULT, SSAVER_MAX, RND_AMT_DEFAULT, RND_AMT_MAX,
     RND_GLIDE_MAX,
     DISP_CUSTOM, DF_BIPOLAR, UNIT_LEN, LED_DEFAULT, BG_DEFAULT, LOOPER_DEFAULTS, LOOP_LEN_MAX, STIME_MAX,
@@ -976,6 +977,10 @@ globalThis.E1 = (() => {
 (() => {
   "use strict";
   const X = globalThis.E1, N = X.NAMES;
+  /* Encoder modes for a select: the stock ones, Fine, then (a knob's) Scene
+   * with the scene's mode. */
+  const accelOpts = (knob) => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, X.ACC_FINE, ...(knob ? [X.ACC_SCENE] : [])]
+    .map((i) => [i, i === X.ACC_SCENE ? `Scene (${N.accel[S.scene.accel]})` : N.accel[i]]);
   const $ = (id) => document.getElementById(id);
   const DEMO = new URLSearchParams(location.search).has("demo");
 
@@ -1145,8 +1150,9 @@ globalThis.E1 = (() => {
         h("button", { class: "small", title: "Fold every part", onclick: () => allSects(false) }, "− all")),
       sect("scene", "Scene",
       field("Title", txt(s.title, (v) => { s.title = v; changed(); })),
-      field("Encoder mode", sel(N.accel.slice(0, 10).map((t, i) => [i, t]), s.accel,
-        (v) => { s.accel = v; changed(); renderControl(); }), "For knobs set to “Scene”."),
+      field("Encoder mode", sel(accelOpts(false), s.accel,
+        (v) => { s.accel = v; changed(); renderControl(); }),
+        "For knobs set to “Scene”. Fine: turned slowly, one value a step (full 14-bit); spun, up to 1/16 of the range."),
       field("Control channel", sel([[0, "Off"], ...chOpts], s.pcChannel,
         (v) => { s.pcChannel = v; changed(); renderControl(); }),
         "On this channel: Program Change picks the page, Bank Select (CC 0) the scene, CC 109 / 110 / 111 " +
@@ -1431,7 +1437,7 @@ globalThis.E1 = (() => {
       field("Special", sel(N.special.map((t, i) => [i, t]), k.special, (v) => { setSpecial(k, v); changed(); renderControl(); })),
       ...(k.special ? specialBox(k) : [
         row(field("Push", sel(N.push.map((t, i) => [i, t]), k.push, (v) => { k.push = v; changed(); renderControl(); })),
-          field("Encoder mode", sel(N.accel.map((t, i) => [i, i === X.ACC_SCENE ? `Scene (${N.accel[S.scene.accel]})` : t]),
+          field("Encoder mode", sel(accelOpts(true),
             k.accel, (v) => { k.accel = v; changed(); }))),
         h("div", { class: "field" }, h("label", {}, "Takes part in"),
           chk(" Snapshots", !(k.flags & X.CF_NO_SNAP), (v) => { setIn(k, X.CF_NO_SNAP, v); changed(); }),
@@ -1460,7 +1466,7 @@ globalThis.E1 = (() => {
   function specialBox(k) {
     const snap = k.special === X.SP_SNAP;
     return [
-      field("Encoder mode", sel(N.accel.map((t, i) => [i, i === X.ACC_SCENE ? `Scene (${N.accel[S.scene.accel]})` : t]),
+      field("Encoder mode", sel(accelOpts(true),
         k.accel, (v) => { k.accel = v; changed(); })),
       h("div", { class: "hint" }, snap
         ? "Sends no MIDI. Turn: morphs the page's knobs from snapshot A (0 %) to B (100 %). Hold + turn left / right, " +
@@ -1736,7 +1742,7 @@ globalThis.E1 = (() => {
       field("Colour", h("div", { class: "colrow" }, col, sw)),
       schemeBox(sl),
       row(field("Push", msel(N.push.map((t, i) => [i, t]), ks.map((k) => k.push), (v) => bulkApply("push", () => ks.forEach((k) => { if (!k.special || v !== X.PUSH_SWAP) k.push = v; })))),
-        field("Encoder mode", msel(N.accel.map((t, i) => [i, i === X.ACC_SCENE ? `Scene (${N.accel[S.scene.accel]})` : t]),
+        field("Encoder mode", msel(accelOpts(true),
           ks.map((k) => k.accel), (v) => bulkApply("encoder mode", () => ks.forEach((k) => { k.accel = v; }))))),
       h("div", { class: "field" }, h("label", {}, "Takes part in"),
         mchk(" Snapshots", ks.map((k) => !(k.flags & X.CF_NO_SNAP)),
