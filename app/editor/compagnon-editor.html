@@ -1152,7 +1152,7 @@ globalThis.E1 = (() => {
       field("Title", txt(s.title, (v) => { s.title = v; changed(); })),
       field("Encoder mode", sel(accelOpts(false), s.accel,
         (v) => { s.accel = v; changed(); renderControl(); }),
-        "For knobs set to “Scene”. Fine: turned slowly, one value a step (full 14-bit); spun, up to 1/16 of the range."),
+        "For knobs set to “Scene”. Fine: turned slowly, one value a step (full 14-bit); spun, up to 1/25 of the range."),
       field("Control channel", sel([[0, "Off"], ...chOpts], s.pcChannel,
         (v) => { s.pcChannel = v; changed(); renderControl(); }),
         "On this channel: Program Change picks the page, Bank Select (CC 0) the scene, CC 109 / 110 / 111 " +

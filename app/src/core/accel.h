@@ -15,8 +15,8 @@
  *
  * Fine (not stock): turned slowly, one step = one output value of the
  * dest (full 14-bit on a CC14 dest, one value on a CC7 one); spun faster,
- * up to E1_FINE_CAP position units (1/16 of the range) a step. The curve
- * (accel.c) is a first guess, to be tuned on the device.
+ * up to E1_FINE_CAP position units (about 1/25 of the range) a step. The
+ * curve is in accel.c.
  */
 #ifndef E1_ACCEL_H
 #define E1_ACCEL_H
@@ -24,7 +24,7 @@
 
 #define E1_STEP_BASE 128
 #define E1_ACCEL_IDLE_MS 150u
-#define E1_FINE_CAP 1024
+#define E1_FINE_CAP 640
 
 typedef struct {
     uint32_t last_ms;

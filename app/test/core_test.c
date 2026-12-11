@@ -138,7 +138,7 @@ static void test_accel(void)
     CHECK(e1_accel_fine(&f, -3, 10600, 16383) == -3);
     CHECK(e1_accel_fine(&f, 0, 10600, 16383) == 0);
     CHECK(e1_accel_fine(&f, 1, 10900, 0) == 1);
-    /* spun fast: up to 1/16 of the range a step */
+    /* spun fast: up to E1_FINE_CAP a step */
     int32_t g14 = 0, g7 = 0;
     e1_accel_t h;
     e1_accel_reset(&f);
@@ -157,7 +157,7 @@ static void test_accel(void)
         mono &= g >= prev;
         prev = g;
     }
-    CHECK(mono && prev > 128 && prev < E1_FINE_CAP);
+    CHECK(mono && prev > 64 && prev < E1_FINE_CAP);
     /* a change of direction starts fine again */
     CHECK(e1_accel_fine(&f, -1, 14300, 16383) == -1);
 }

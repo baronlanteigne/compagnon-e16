@@ -24,9 +24,10 @@ void e1_accel_reset(e1_accel_t *a)
 
 /* Fine: position units a step by speed (steps / s), linear between the
  * points; none below the first (one output value a step), E1_FINE_CAP
- * from the last. First guess. */
+ * from the last. Tuned once on the device (first guess x 0.6: "fast a bit
+ * too fast"). */
 static const uint16_t fine_rate[] = {10, 20, 30, 45, 65, 90};
-static const uint16_t fine_units[] = {0, 8, 32, 128, 384, E1_FINE_CAP};
+static const uint16_t fine_units[] = {0, 5, 20, 80, 240, E1_FINE_CAP};
 #define FINE_POINTS (int)(sizeof fine_rate / sizeof fine_rate[0])
 
 static uint32_t fine_curve(uint32_t rate)

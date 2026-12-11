@@ -49,7 +49,7 @@ const controlEdit = {
     .describe("#rrggbb or [r,g,b]; on the LEDs only hue + saturation count above 75 % value, darker dims, black = off"),
   special: z.enum(ENUMS.special).optional().describe("none, snapshot (morph A-B knob) or random (Random knob); a special knob sends nothing"),
   push: z.enum(ENUMS.push).optional().describe("none, swap (dest 1 <-> dest 2) or anchor (jump to the anchor)"),
-  accel: z.enum(ENUMS.accel).optional().describe("encoder mode; scene = the scene's; fine = one value a step turned slowly (full 14-bit), up to 1/16 of the range spun fast"),
+  accel: z.enum(ENUMS.accel).optional().describe("encoder mode; scene = the scene's; fine = one value a step turned slowly (full 14-bit), up to 1/25 of the range spun fast"),
   random: z.boolean().optional().describe("takes part in Random"),
   snapshot: z.boolean().optional().describe("takes part in snapshots / morph"),
   dest1: dest.optional(), dest2: dest.optional(),
