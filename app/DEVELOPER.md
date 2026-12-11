@@ -64,7 +64,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 - Unsaved changes (TD labels/colours): saved on leave, or SysEx `SAVE` `F0 7D 45 31 03 F7`. OLED header shows a dot while unsaved.
 - Files: **Save scene file** = `.e16scene` (same format as `scene00a.bin`); Open takes either. **Import .oxie16** = stock scene, same mapping as `tools/oxie16_to_c.py`.
 - Scene: **LED brightness** `1–100` (lit = 85·(p/100)², def `75`) · **Background** `0–100` (% of lit, perceptual, def `29`; `0` = unlit LEDs off).
-- Dest: **Bipolar** = ring + bar fill from the centre, scaled displays count from the middle (`−64…+63`, `−50…+50`). **Custom…** = shows From→To (`−32768…32767` ÷ 10^decimals), `0–3` decimals, 3-char unit.
+- Rings: all 16 LEDs; none lit only at the range's bottom (in output units), all 16 only at its top, 1–15 between. Dest: **Bipolar** = ring + bar fill from the centre (ring dark exactly at `(min+max+1)/2`: 64 / 8192, a half lit only at the ends), scaled displays count from the middle (`−64…+63`, `−50…+50`). **Custom…** = shows From→To (`−32768…32767` ÷ 10^decimals), `0–3` decimals, 3-char unit.
 - 14-bit CC: MIDI standard, MSB on CC n, LSB on n + 32, always MSB first (the byte-order setting is gone).
 - Dest 2 has its own label (shown while a swap knob is on Dest 2). Bipolar on → anchor to the middle.
 - Knob **Short (grid)**: optional 5-char OLED grid label (format 5, blob bytes 75–79); empty = the label's first 5. The full label still shows big while turning. .oxie16 import fills it from stock's `abbr` when that differs (`cutoff` → `cut`).

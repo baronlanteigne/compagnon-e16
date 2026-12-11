@@ -2,9 +2,13 @@
  * Compagnon: the rings and the OLED (see ui.h).
  *
  * Rings (orientation from Swell, checked on the device there): LED 0 sits
- * at about 7 o'clock and the LEDs run clockwise to LED 15 at the bottom
- * gap. The value arc uses LEDs 0..14 (from the centre, LED 7, when the
- * dest is bipolar); LED 15 lights while a SWAP control's Dest 2 is active.
+ * at about 7 o'clock and the LEDs run clockwise to LED 15 at 5 o'clock.
+ * The value arc uses all 16: none lit only at the bottom of the range, all
+ * 16 only at the top (in output units, what is sent), the values between
+ * on 1..15. Bipolar: nothing lit at the centre ((min + max + 1) / 2, the
+ * anchor's default: 64, 8192), the arc grows from the top pair (7, 8) out,
+ * a half (8 LEDs) only at its end. LED 15 shows white while a SWAP
+ * control's Dest 2 is active, or a Random knob glides.
  *
  * Colour: the control's design RGB, gamma'd (squared) so it looks on the
  * LEDs like it does on a screen (a linear orange reads yellow), scaled so
@@ -39,15 +43,14 @@
  * Random's amount / glide and the morph (its knob turned, or CC 112 / 114 /
  * 115, SysEx 15 / 16) show in the header only, lowercase ("random 120%",
  * "morph 37%" + a slider); while morphing, the members' cells show their
- * values. A bipolar ring uses all 16 LEDs, from the top pair (7, 8) out.
+ * values.
  */
 #include "ui.h"
 #include "font.h"
 
 #define W E16_DISPLAY_WIDTH
 #define H E16_DISPLAY_HEIGHT
-#define ARC_LEDS 15
-#define ARC_MID 7
+#define RING_LEDS 16
 #define SWAP_LED 15
 #define CELL_W 32
 #define ROW0 11
@@ -278,9 +281,20 @@ static void ring_clear(int r)
         led_now[r][i][0] = led_now[r][i][1] = led_now[r][i][2] = 0;
 }
 
-static int arc_led(uint16_t pos)
+/* How many of n LEDs v lights between lo and hi (lo > hi works): none
+ * only at lo, all n only at hi, the values between on 1..n-1. */
+static int ring_count(int32_t lo, int32_t hi, int32_t v, int n)
 {
-    return (int)(((uint32_t)pos * (ARC_LEDS - 1) + E1_VMAX / 2) / E1_VMAX);
+    int32_t span = hi - lo, rel = v - lo;
+    if (span < 0) {
+        span = -span;
+        rel = -rel;
+    }
+    if (rel <= 0)
+        return 0;
+    if (rel >= span)
+        return n;
+    return 1 + (int)((rel - 1) * (n - 1) / (span - 1));
 }
 
 static const uint8_t c_white[3] = {255, 255, 255}, c_red[3] = {255, 0, 0}, c_green[3] = {0, 255, 40},
@@ -295,12 +309,12 @@ static void ring_control(const e1_view_t *v, int enc, uint32_t lit, uint32_t bg)
     ring_clear(enc);
     if (k->special == E1_SP_SNAP && !snap_ready(v, c->page)) { /* no morph yet: the track, A / B ends */
         uint8_t set = v->perf ? v->perf->snaps.set[c->page] : 0;
-        for (int i = 0; i < ARC_LEDS; i++)
+        for (int i = 0; i < RING_LEDS; i++)
             ring_put(enc, i, k->rgb, bg ? bg : 1);
         if (set & E1_SNAP_A)
             ring_put(enc, 0, c_white, lit);
         if (set & E1_SNAP_B)
-            ring_put(enc, ARC_LEDS - 1, c_white, lit);
+            ring_put(enc, RING_LEDS - 1, c_white, lit);
         return;
     }
     if (k->special == E1_SP_NONE && !e1_dest_active(c->scene, ctl, d))
@@ -309,19 +323,25 @@ static void ring_control(const e1_view_t *v, int enc, uint32_t lit, uint32_t bg)
     const uint8_t *rgb = t && (t->state == E1_TR_REC || t->state == E1_TR_COUNTIN) ? c_red : k->rgb;
     if (t && t->state == E1_TR_COUNTIN && !beat_on(v))
         rgb = k->rgb;
+    uint16_t pos = c->pos[ctl * 2 + d];
+    int lo = 0, hi = -1; /* the LEDs lit */
+    if (k->special != E1_SP_NONE) { /* the amount / morph position */
+        hi = ring_count(0, E1_VMAX, pos, RING_LEDS) - 1;
+    } else {
+        const e1_dest_t *x = &k->dest[d];
+        int32_t out = e1_pos_to_out(x, pos);
+        if (x->dflags & E1_DF_BIPOLAR) { /* from the top pair (7, 8) out */
+            int32_t mid = ((int32_t)x->min + x->max + 1) / 2;
+            lo = 8 - ring_count(mid, x->min, out, RING_LEDS / 2);
+            hi = 7 + ring_count(mid, x->max, out, RING_LEDS / 2);
+        } else {
+            hi = ring_count(x->min, x->max, out, RING_LEDS) - 1;
+        }
+    }
+    for (int i = 0; i < RING_LEDS; i++)
+        ring_put(enc, i, rgb, (i >= lo && i <= hi) ? lit : bg);
     if (k->special == E1_SP_RAND && v->perf && v->perf->g_page == c->page && v->perf->g_mask)
         ring_put(enc, SWAP_LED, c_white, lit); /* gliding */
-    uint16_t pos = c->pos[ctl * 2 + d];
-    int lo = 0, hi = arc_led(pos), leds = ARC_LEDS;
-    if ((k->dest[d].dflags & E1_DF_BIPOLAR) && k->special == E1_SP_NONE) {
-        /* all 16 LEDs (7 to 5 o'clock): the top pair lit, the arc grows out of it */
-        int b = (int)(((uint32_t)pos * 15u + E1_VMAX / 2) / E1_VMAX);
-        lo = b < 7 ? b : 7;
-        hi = b > 8 ? b : 8;
-        leds = 16;
-    }
-    for (int i = 0; i < leds; i++)
-        ring_put(enc, i, rgb, (i >= lo && i <= hi) ? lit : bg);
     if (k->push == E1_PUSH_SWAP && d == 1)
         ring_put(enc, SWAP_LED, c_white, lit / 2);
 }

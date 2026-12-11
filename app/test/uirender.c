@@ -281,18 +281,30 @@ int main(int argc, char **argv)
     memcpy(rgb0, scene.ctl[0].rgb, 3);
     memcpy(rgb1, scene.ctl[1].rgb, 3);
     memcpy(scene.ctl[0].rgb, "\x3c\x3c\x3c", 3); /* 39: knob 1 dark grey (dim), knob 2 black (off); */
-    memset(scene.ctl[1].rgb, 0, 3);                /*     the bipolar knob at the clockwise end: LED 15 */
+    memset(scene.ctl[1].rgb, 0, 3);                /*     the bipolar knob at the clockwise end: 8-15 */
     uint16_t bip_pos = ctl.pos[bip * 2];
     ctl.pos[bip * 2] = E1_VMAX;
     frame(&v);
-    ctl.pos[bip * 2] = 0;                          /* 40: ... and at the other end: LED 0 */
+    ctl.pos[bip * 2] = 0;                          /* 40: ... and at the other end: 0-7 */
     frame(&v);
-    ctl.pos[bip * 2] = E1_VMAX / 2;                /* 41: ... centred: the top pair */
+    const e1_dest_t *bd = &scene.ctl[bip].dest[0]; /* 41: ... centred ((min + max + 1) / 2): none */
+    ctl.pos[bip * 2] = e1_out_to_pos(bd, (uint16_t)((bd->min + bd->max + 1) / 2));
     frame(&v);
+    ctl.pos[bip * 2] = e1_out_to_pos(bd, (uint16_t)((bd->min + bd->max + 1) / 2 + 1));
+    frame(&v);                                     /* 42: ... one step up: LED 8 */
     ctl.pos[bip * 2] = bip_pos;
     memcpy(scene.ctl[0].rgb, rgb0, 3);
     memcpy(scene.ctl[1].rgb, rgb1, 3);
+    uint16_t p0 = ctl.pos[0], p1 = ctl.pos[2];
+    ctl.pos[0] = 0;                                /* 43: knob 1 at 0: none lit; knob 2 at the top: all 16 */
+    ctl.pos[2] = E1_VMAX;
+    frame(&v);
+    ctl.pos[0] = 1;                                /* 44: knob 1 one step up: LED 0; knob 2 one down: 0-14 */
+    ctl.pos[2] = E1_VMAX - 1;
+    frame(&v);
+    ctl.pos[0] = p0;
+    ctl.pos[2] = p1;
     fclose(out);
-    printf("uirender: 42 frames (bipolar knob %d)\n", bip + 1);
+    printf("uirender: 45 frames (bipolar knob %d)\n", bip + 1);
     return 0;
 }

@@ -24,7 +24,8 @@ NAMES = ["grid", "turned: bipolar (from the scene)", "turned: custom -12.0..+12.
          "remote Random amount, page 2", "remote store A: flash", "grid: short labels Fold, SIZE",
          "presets named: Verse loaded, Drop highlighted, Outro empty", "screensaver", "screensaver +4.7 s", "screensaver +9.4 s",
          "remote Random hold (CC 117): members", "remote Snapshot hold (CC 116), page 2",
-         "K1 dark grey, K2 black; bipolar at the CW end", "bipolar at the CCW end", "bipolar centred: top pair"]
+         "K1 dark grey, K2 black; bipolar at the CW end", "bipolar at the CCW end", "bipolar centred: none lit",
+         "bipolar one step up: LED 8", "K1 at 0: none; K2 at the top: all 16", "K1 one step up: LED 0; K2 one down: 15"]
 S = 4                      # OLED scale
 RING, PITCH = 26, 64       # ring radius, spacing
 

@@ -1397,7 +1397,7 @@ globalThis.E1 = (() => {
     if (x.display === X.DISP_CUSTOM) out.push(...customBox(x, refresh));
     refresh();
     out.push(pv,
-      h("div", { class: "hint" }, "Bipolar: the ring fills from its centre, 0–127 / 0–100 / … count from the middle (−50 … +50), and the anchor goes to the middle."),
+      h("div", { class: "hint" }, "Bipolar: the ring fills from its centre (dark at the middle value), 0–127 / 0–100 / … count from the middle (−50 … +50), and the anchor goes to the middle."),
       row(field("Min", num(x.min, 0, top, set("min"))), field("Max", num(x.max, 0, top, set("max"))),
         field("Anchor", h("div", { class: "inl" }, ancIn, h("button", { class: "small", title: "Anchor in the middle of Min … Max",
           onclick: () => { x.anchor = middle(x); ancIn.value = x.anchor; changed(); refresh(); } }, "½")))),
