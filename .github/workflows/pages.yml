@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: editor + the MCP server zip (its own copy of the editor: the codec)
+      - name: editor, and the MCP server zip (with its own copy of the editor for the codec)
         run: |
           mkdir -p site mcp
           cp app/editor/compagnon-editor.html site/index.html
