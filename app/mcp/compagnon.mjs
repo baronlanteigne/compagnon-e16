@@ -41,7 +41,7 @@ const TYPES = ["off", "cc7", "cc14"];
 const PUSHES = ["none", "swap", "anchor"];
 const SPECIALS = ["none", "snapshot", "random"];
 const DISPLAYS = ["0-127", "0-100", "0-1000", "0-9999", "custom", "onoff", "raw"];
-const ACCELS = ["div8", "div4", "div2", "acc0", "acc1", "acc2", "acc3", "lsp2", "lsp4", "lsp6", "scene", "fine"];
+const ACCELS = ["div8", "div4", "div2", "acc0", "acc1", "acc2", "acc3", "lsp2", "lsp4", "lsp6", "scene", "fine2", "fine1", "fine3"];
 export const ENUMS = { type: TYPES, push: PUSHES, special: SPECIALS, display: DISPLAYS, accel: ACCELS };
 
 function enumIn(list, v, what) {
@@ -133,7 +133,7 @@ const SCENE_KEYS = {
   title: "scene title (10 chars)",
   pcChannel: "control channel 1-16 (Program Change = page, CC 102-117 remote), 0 = off",
   txEntry: "auto transmit on entry 0/1", txPage: "auto transmit on page switch 0/1", txPreset: "auto transmit on preset load 0/1",
-  accel: "scene encoder mode: div8, div4, div2, acc0, acc1, acc2, acc3, lsp2, lsp4, lsp6, fine (slow = one value a step, full 14-bit; fast = up to 1/25 of the range), or its number 0-9 / 11",
+  accel: "scene encoder mode: div8, div4, div2, acc0, acc1, acc2, acc3, lsp2, lsp4, lsp6, fine1, fine2, fine3 (slow = one value a step, full 14-bit; spun = up to 1/51, 1/25, 1/16 of the range a step), or its number 0-9 / 11-13",
   bcastPorts: "page SysEx F0 7D 01 <page> F7 on page changes: port mask 0-7 (USB 4, TRS1 1, TRS2 2), 0 = off",
   ledLevel: "LED level % 1-100", bgLevel: "unlit LED level % 0-100", ssaver: "screensaver minutes 0-60, 0 = off",
   loopMode: "looper 0 no sync, 1 free sync, 2 fixed sync", loopQuant: "0 bar, 1 beat, 2 phrase",

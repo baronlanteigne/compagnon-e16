@@ -41,6 +41,13 @@ static uint32_t fine_curve(uint32_t rate)
     return E1_FINE_CAP;
 }
 
+/* The curve's scale (x100) by mode: Fine1 calm, Fine2 as tuned, Fine3 the
+ * first guess. */
+static uint32_t fine_x100(uint8_t mode)
+{
+    return mode == E1_ACC_FINE1 ? 50u : mode == E1_ACC_FINE3 ? 160u : 100u;
+}
+
 /* steps read at now_ms: updates the speed and direction, returns |steps|. */
 static uint32_t track(e1_accel_t *a, int steps, uint32_t now_ms)
 {
@@ -60,14 +67,15 @@ static uint32_t track(e1_accel_t *a, int steps, uint32_t now_ms)
     return n;
 }
 
-int32_t e1_accel_fine(e1_accel_t *a, int steps, uint32_t now_ms, int32_t span)
+int32_t e1_accel_fine(e1_accel_t *a, uint8_t mode, int steps, uint32_t now_ms, int32_t span)
 {
     if (steps == 0)
         return 0;
     uint32_t n = track(a, steps, now_ms);
     if (span < 1)
         span = 1;
-    uint32_t per = fine_curve(a->rate) * (uint32_t)span / E1_VMAX; /* output values a step */
+    uint32_t units = fine_curve(a->rate) * fine_x100(mode) / 100u;
+    uint32_t per = units * (uint32_t)span / E1_VMAX; /* output values a step */
     if (per < 1)
         per = 1;
     int32_t d = (int32_t)(n * per);

@@ -9,7 +9,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 | Path | What |
 | --- | --- |
 | `src/core/model.*` | scene → 12 pages → 16 controls; 2 dests (CC7 / CC14, MSB + LSB CC stored separately), push, RGB, 10-char label; mapping + value text (0–127/100/1000/9999, Custom lo–hi + decimals + 3-char unit, On/Off, Raw; Bipolar flag) |
-| `src/core/accel.*` | stock encoder modes Div8/4/2, Acc0–3, LSp2/4/6, plus **Fine** (value 11, after Scene: slow = one output value of the finest dest a step, full 14-bit; fast = up to 1/25 of the range; `ctl.c` snaps to that dest's grid); accel + Fine curves = first guess, tune on the device |
+| `src/core/accel.*` | stock encoder modes Div8/4/2, Acc0–3, LSp2/4/6, plus **Fine1/2/3** (values 12 / 11 / 13, after Scene; 11 = the first Fine: slow = one output value of the finest dest a step, full 14-bit; spun = up to 1/51, 1/25, 1/16 of the range a step; `ctl.c` snaps to that dest's grid); accel + Fine curves = first guess, tune on the device |
 | `src/core/ctl.*` | positions, turn, push (swap / anchor), linked dests (same type + ch + CC, any page), MIDI feedback (never echoed), PC page select, Auto Transmit |
 | `src/core/out.*` | MIDI out after Swell: latest value only, dedupe, TRS 2000 / USB 20000 B/s, round-robin, CC14 byte order |
 | `src/core/proto.*` | SysEx `F0 7D 45 31 …` + ACK `70` + STATE `60`; legacy `F0 7D 01 <page 1-12> F7` |

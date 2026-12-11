@@ -142,10 +142,10 @@ const all = await call("scene_get");
 ok(all.pages.length === 12 && all.pages[0].knobs[0].startsWith("k1 grain"), "server: overview");
 ok((await call("scene_set", { settings: { pcChannel: 17 } })).error, "server: setting range");
 ok((await call("scene_set", { settings: { txPage: 0 } })).txPage === 0, "server: setting");
-ok((await call("scene_set", { settings: { accel: "fine" } })).accel === 11, "server: scene mode fine");
+ok((await call("scene_set", { settings: { accel: "fine1" } })).accel === 12, "server: scene mode fine1");
 ok((await call("scene_set", { settings: { accel: "scene" } })).error, "server: scene mode can't be scene");
-const fk = await call("controls_set", { items: [{ page: 1, knob: 3, accel: "fine" }] });
-ok(!fk.error && (await call("scene_get", { page: 1, knob: 3 })).accel === "fine", "server: knob mode fine");
+const fk = await call("controls_set", { items: [{ page: 1, knob: 3, accel: "fine3" }] });
+ok(!fk.error && (await call("scene_get", { page: 1, knob: 3 })).accel === "fine3", "server: knob mode fine3");
 await client.close();
 
 console.log(`mcp: ${checks} checks, ${fails} failed`);

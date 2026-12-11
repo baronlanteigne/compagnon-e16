@@ -133,33 +133,43 @@ static void test_accel(void)
     /* Fine: slow = one output value a step, whatever the range */
     e1_accel_t f;
     e1_accel_reset(&f);
-    CHECK(e1_accel_fine(&f, 1, 10000, 16383) == 1);
-    CHECK(e1_accel_fine(&f, 1, 10300, 127) == 1);
-    CHECK(e1_accel_fine(&f, -3, 10600, 16383) == -3);
-    CHECK(e1_accel_fine(&f, 0, 10600, 16383) == 0);
-    CHECK(e1_accel_fine(&f, 1, 10900, 0) == 1);
-    /* spun fast: up to E1_FINE_CAP a step */
-    int32_t g14 = 0, g7 = 0;
-    e1_accel_t h;
+    CHECK(e1_accel_fine(&f, E1_ACC_FINE2, 1, 10000, 16383) == 1);
+    CHECK(e1_accel_fine(&f, E1_ACC_FINE2, 1, 10300, 127) == 1);
+    CHECK(e1_accel_fine(&f, E1_ACC_FINE2, -3, 10600, 16383) == -3);
+    CHECK(e1_accel_fine(&f, E1_ACC_FINE2, 0, 10600, 16383) == 0);
+    CHECK(e1_accel_fine(&f, E1_ACC_FINE2, 1, 10900, 0) == 1);
+    /* spun fast: up to E1_FINE_CAP a step in Fine2, half in Fine1, 1.6 x in Fine3 */
+    int32_t g14 = 0, g7 = 0, g1 = 0, g3 = 0;
+    e1_accel_t h, k1, k3;
     e1_accel_reset(&f);
     e1_accel_reset(&h);
+    e1_accel_reset(&k1);
+    e1_accel_reset(&k3);
     for (uint32_t t = 12000; t < 12300; t += 10) { /* 1 step / 10 ms = 100 steps/s */
-        g14 = e1_accel_fine(&f, 1, t, 16383);
-        g7 = e1_accel_fine(&h, 1, t, 127);
+        g14 = e1_accel_fine(&f, E1_ACC_FINE2, 1, t, 16383);
+        g7 = e1_accel_fine(&h, E1_ACC_FINE2, 1, t, 127);
+        g1 = e1_accel_fine(&k1, E1_ACC_FINE1, 1, t, 16383);
+        g3 = e1_accel_fine(&k3, E1_ACC_FINE3, 1, t, 16383);
     }
     CHECK(g14 == E1_FINE_CAP);
     CHECK(g7 == E1_FINE_CAP * 127 / 16383);
+    CHECK(g1 == E1_FINE_CAP / 2 && g3 == E1_FINE_CAP * 16 / 10);
+    /* slow: one value a step in all three */
+    e1_accel_reset(&k1);
+    e1_accel_reset(&k3);
+    CHECK(e1_accel_fine(&k1, E1_ACC_FINE1, 1, 13000, 16383) == 1);
+    CHECK(e1_accel_fine(&k3, E1_ACC_FINE3, -1, 13000, 16383) == -1);
     /* turning on: the speed builds up, never down */
     e1_accel_reset(&f);
     int32_t prev = 0, mono = 1;
     for (uint32_t t = 14000; t < 14300; t += 20) { /* 50 steps/s */
-        int32_t g = e1_accel_fine(&f, 1, t, 16383);
+        int32_t g = e1_accel_fine(&f, E1_ACC_FINE2, 1, t, 16383);
         mono &= g >= prev;
         prev = g;
     }
     CHECK(mono && prev > 64 && prev < E1_FINE_CAP);
     /* a change of direction starts fine again */
-    CHECK(e1_accel_fine(&f, -1, 14300, 16383) == -1);
+    CHECK(e1_accel_fine(&f, E1_ACC_FINE2, -1, 14300, 16383) == -1);
 }
 
 /* A Fine knob turned slowly hits every output value once, both ways, on
@@ -171,7 +181,7 @@ static void test_fine(void)
     static const uint8_t ty[] = {E1_T_CC14, E1_T_CC7, E1_T_CC7, E1_T_CC14, E1_T_CC7};
     for (int r = 0; r < 5; r++) {
         setup();
-        scene.ctl[0].accel = E1_ACC_FINE;
+        scene.ctl[0].accel = (uint8_t)(E1_ACC_FINE2 + r % 3); /* Fine2, Fine1, Fine3 */
         e1_dest_t *x = &scene.ctl[0].dest[0];
         x->type = ty[r];
         x->number2 = 33;
@@ -194,7 +204,7 @@ static void test_fine(void)
     }
     /* Dest 1 CC7 + Dest 2 CC14: one step = one CC14 value */
     setup();
-    scene.ctl[0].accel = E1_ACC_FINE;
+    scene.ctl[0].accel = E1_ACC_FINE2;
     scene.ctl[0].dest[1] = scene.ctl[0].dest[0];
     scene.ctl[0].dest[1].type = E1_T_CC14;
     scene.ctl[0].dest[1].number = 20;
@@ -206,8 +216,8 @@ static void test_fine(void)
     /* the scene's mode can be Fine, never Scene */
     setup();
     e1_scene_sanitize(&scene);
-    scene.accel = E1_ACC_FINE;
-    CHECK(e1_scene_sanitize(&scene) == 0 && e1_ctl_accel(&scene, 0) == E1_ACC_FINE);
+    scene.accel = E1_ACC_FINE3;
+    CHECK(e1_scene_sanitize(&scene) == 0 && e1_ctl_accel(&scene, 0) == E1_ACC_FINE3);
     scene.accel = E1_ACC_SCENE;
     CHECK(e1_scene_sanitize(&scene) == 1 && scene.accel == E1_ACC_ACC0);
     scene.ctl[0].accel = E1_ACC_COUNT;

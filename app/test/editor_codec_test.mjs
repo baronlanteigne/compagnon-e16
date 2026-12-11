@@ -236,8 +236,8 @@ async function session(name, transport) {
   s.ledLevel = 40;
   s.bgLevel = 0;
   s.stateAsk = 1; /* blob byte 28: the C side keeps it */
-  s.accel = X.ACC_FINE; /* Fine (11), the scene's and a knob's */
-  s.ctls[18].accel = X.ACC_FINE;
+  s.accel = X.ACC_FINE1; /* Fine1 (12) the scene's, Fine3 (13) a knob's */
+  s.ctls[18].accel = X.ACC_FINE3;
   s.ctls[191].dest[1] = { type: X.T_CC14, channel: 3, ports: 5, number: 20, number2: 52, display: X.DISP_CUSTOM,
     dflags: X.DF_BIPOLAR, dispDec: 1, dispLo: -120, dispHi: 60, unit: "dB", min: 16000, max: 100, anchor: 8192 };
   check(X.sanitize(s) === 0, `${name}: edited scene is valid`);

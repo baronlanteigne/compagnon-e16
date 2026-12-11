@@ -13,10 +13,10 @@
  * Speed: the rate of steps per second, smoothed; a pause longer than
  * E1_ACCEL_IDLE_MS or a change of direction starts slow again.
  *
- * Fine (not stock): turned slowly, one step = one output value of the
+ * Fine1-3 (not stock): turned slowly, one step = one output value of the
  * dest (full 14-bit on a CC14 dest, one value on a CC7 one); spun faster,
- * up to E1_FINE_CAP position units (about 1/25 of the range) a step. The
- * curve is in accel.c.
+ * up to E1_FINE_CAP position units a step (about 1/25 of the range) in
+ * Fine2, half that in Fine1, 1.6 x in Fine3 (1/16). The curve: accel.c.
  */
 #ifndef E1_ACCEL_H
 #define E1_ACCEL_H
@@ -38,9 +38,9 @@ void e1_accel_reset(e1_accel_t *a);
  * E1_ACC_* other than SCENE): the position change, signed. 0 steps -> 0. */
 int32_t e1_accel_delta(e1_accel_t *a, uint8_t mode, int steps, uint32_t now_ms);
 
-/* Fine: steps read at now_ms, for a dest of span output values (|max -
- * min|; < 1 counts as 1): the change in output values, signed, at least
- * one a step. 0 steps -> 0. */
-int32_t e1_accel_fine(e1_accel_t *a, int steps, uint32_t now_ms, int32_t span);
+/* Fine1-3 (mode): steps read at now_ms, for a dest of span output values
+ * (|max - min|; < 1 counts as 1): the change in output values, signed, at
+ * least one a step. 0 steps -> 0. */
+int32_t e1_accel_fine(e1_accel_t *a, uint8_t mode, int steps, uint32_t now_ms, int32_t span);
 
 #endif

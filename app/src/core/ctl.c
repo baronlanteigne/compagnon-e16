@@ -148,10 +148,10 @@ uint32_t e1_ctl_turn(e1_ctl_t *c, int enc, int steps, uint32_t now_ms)
     int d = e1_ctl_shown_dest(c, ctl);
     uint8_t mode = e1_ctl_accel(c->scene, ctl);
     int32_t p = (int32_t)c->pos[ctl * 2 + d];
-    if (mode == E1_ACC_FINE) { /* in the finest dest's output values, back onto its grid */
+    if (E1_ACC_IS_FINE(mode)) { /* in the finest dest's output values, back onto its grid */
         int32_t span = fine_span(c, ctl, d);
         int32_t v = (p * span + (int32_t)E1_VMAX / 2) / (int32_t)E1_VMAX;
-        v += e1_accel_fine(&c->acc[enc], steps, now_ms, span);
+        v += e1_accel_fine(&c->acc[enc], mode, steps, now_ms, span);
         if (v < 0)
             v = 0;
         if (v > span)
