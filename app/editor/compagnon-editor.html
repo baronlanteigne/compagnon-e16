@@ -187,7 +187,7 @@ footer .keys { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
   <button id="revertBtn" title="Back to the scene on the E16">Revert</button>
   <button id="newBtn" title="A blank scene">New</button>
   <span class="sep"></span>
-  <button id="mcpBtn" title="Let an AI agent (Claude Code, Claude Desktop…) use this editor: link it, and how to set it up">Agent (MCP)…</button>
+  <button id="mcpBtn" title="Let an AI agent (Claude Code, Claude Desktop…) edit the scene in this editor: link it, and how to set it up">Agent (MCP)…</button>
   <input type="file" id="fileIn" hidden>
 </nav>
 <dialog id="mcpDlg"></dialog>
@@ -1979,14 +1979,14 @@ globalThis.E1 = (() => {
     dlg.replaceChildren(
       h("div", { class: "top" }, h("h2", {}, "Agent control (MCP)"),
         h("button", { class: "small", title: "Close (Esc)", onclick: () => dlg.close() }, "✕")),
-      h("p", { class: "muted" }, "An MCP server lets an AI agent (Claude Code, Claude Desktop, …) read, edit, check and send scenes. It runs on your computer. " +
-        "Linked to this editor, the agent works on the scene shown here; not linked, it keeps its own copy and talks to the E16 over USB MIDI itself."),
+      h("p", { class: "muted" }, "An MCP server lets an AI agent (Claude Code, Claude Desktop, …) use this editor: read, edit and check the scene shown here, " +
+        "and Read / Send it like the buttons. The server runs on your computer; this page links to it."),
       h("h3", {}, "Link this editor"),
       h("div", { class: "opts" },
         h("label", {}, linkChk, "Let the agent use this editor"),
         h("label", {}, "Port", linkPort),
         h("span", { class: "lstate " + link.state }, linkText())),
-      h("p", { class: "muted" }, "On: the agent's edits show here as it makes them (Ctrl+Z undoes them), and it reads and sends through this editor's connection to the E16. " +
+      h("p", { class: "muted" }, "On: the agent's edits show here as it makes them (Ctrl+Z undoes them), and your edits reach the agent. " +
         "It needs the MCP server running: an agent session that has it (set up below). Chrome may ask once to let this page reach apps on this computer."),
       h("h3", {}, "Setup"),
       h("p", { class: "muted" }, "Once per computer. The commands depend on your system and the folder."),
@@ -2009,9 +2009,8 @@ globalThis.E1 = (() => {
         "The agent sees the page and knob you have selected here."),
       h("h3", {}, "Good to know"),
       h("ul", {},
-        h("li", {}, "Linked, you and the agent edit the same scene: the last change wins, so don't both edit the same knob at once."),
-        h("li", {}, "Not linked, the agent has its own copy: its changes show here after ", h("b", {}, "Read from E16"), ". Don't read or send from both at once. " +
-          "On Windows it can't open the E16's port while another app holds it (this editor, TouchDesigner, a DAW), unless Windows MIDI Services lets them share it."),
+        h("li", {}, "You and the agent edit the same scene: the last change wins, so don't both edit the same knob at once."),
+        h("li", {}, "One editor tab at a time. The agent reaches the E16 only through this page's Read and Send."),
         h("li", {}, "By hand: ", h("a", { href: MCP_ZIP }, "compagnon-mcp.zip"), " (a README inside). Source: ",
           h("a", { href: "https://github.com/baronlanteigne/compagnon-e16/tree/main/app/mcp", target: "_blank", rel: "noopener" }, "app/mcp"), ".")));
     return dlg;
@@ -2182,8 +2181,8 @@ globalThis.E1 = (() => {
    * linked, its scene is this editor's. This page sends its scene (and
    * the E16's, S.base) on every change and its status (E16 connection,
    * page and knob shown); the agent sends its edits ({t:"scene"}) and
-   * asks for reads, sends and commands ({t:"req"}), done through this
-   * page's own connection to the E16. Protocol: app/mcp/link.mjs. ---- */
+   * asks for status, Read and Send ({t:"req"}), done as the buttons do.
+   * Protocol: app/mcp/link.mjs. ---- */
   function linkUp() { return !!(link.ws && link.ws.readyState === 1); }
   function linkSend(m) { if (linkUp()) link.ws.send(JSON.stringify(m)); }
   function linkText() {
@@ -2294,14 +2293,14 @@ globalThis.E1 = (() => {
       log(`agent: ${m.what || "edited the scene"}`);
     } else if (m.t === "req") {
       let res;
-      try { res = { ok: true, result: await linkOp(m.op, m.args || {}) }; }
+      try { res = { ok: true, result: await linkOp(m.op) }; }
       catch (e) { res = { ok: false, error: e.message || String(e) }; }
       linkPush(); /* the scene / base after it, before the answer */
       linkStatusSend();
       linkSend({ t: "res", id: m.id, ...res });
     }
   }
-  async function linkOp(op, a) {
+  async function linkOp(op) {
     if (op === "status") {
       if (client && S.hello && !S.busy) await X.stateReq(client).catch(() => {});
       link.status = "";
@@ -2318,12 +2317,6 @@ globalThis.E1 = (() => {
       return { read: S.scene.title };
     }
     if (op === "send") return { result: await sendScene("agent: ") };
-    if (op === "cmd") {
-      if (![X.CMD.PAGE, X.CMD.SAVE, X.CMD.PRESET_NAME].includes(a.cmd)) throw new Error("command not allowed: " + a.cmd);
-      const r = await client.request(a.cmd, Array.isArray(a.raw) ? a.raw.slice(0, 8) : [], { packed: false });
-      log(a.cmd === X.CMD.PAGE ? `agent: E16 to page ${a.raw[0] + 1}` : a.cmd === X.CMD.SAVE ? "agent: E16 saved" : `agent: preset ${a.raw[0] + 1} named`);
-      return { err: r.err };
-    }
     throw new Error("unknown request " + op);
   }
 

@@ -1,13 +1,13 @@
-/* compagnon MCP: the editor's work without the page. A Session holds the
- * scene being edited (like the editor's), talks to the E16 over MIDI (or a
- * simulated E16) with the editor's own client, and reads / writes scene
- * files. The codec, client and simulated device are the editor's E1 block,
- * loaded from compagnon-editor.html, so the two never drift. Pages and
- * knobs are 1-based here, as on the E16. */
+/* compagnon MCP: an agent edits the scene open in the compagnon editor.
+ * A Session mirrors the linked editor's scene (link.mjs): edits here go to
+ * the editor, the editor's changes come here, and Read / Send are the
+ * editor's own (its connection to the E16). Scene files are read and
+ * written here. The codec is the editor's E1 block, loaded from
+ * compagnon-editor.html, so the two never drift. Pages and knobs are
+ * 1-based here, as on the E16. */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /* The editor page whose codec block this uses: $COMPAGNON_EDITOR, else the
@@ -24,15 +24,6 @@ export function loadE1(file = EDITOR) {
   new Function("globalThis", m[1])(g);
   if (!g.E1) throw new Error("the e1-codec block didn't define E1");
   return g.E1;
-}
-
-/* The MIDI package is optional: files and the simulated E16 work without it. */
-let midiLib, midiErr;
-function midi() {
-  if (midiLib || midiErr) return midiLib;
-  try { midiLib = createRequire(import.meta.url)("@julusian/midi"); }
-  catch (e) { midiErr = e; }
-  return midiLib;
 }
 
 /* ---- names <-> numbers ---- */
@@ -343,22 +334,17 @@ export function diff(X, a, b) {
   return out;
 }
 
-/* ---- the session ---- */
+/* ---- the session: the linked editor's scene ---- */
 
-const isE16 = (n) => /E16/i.test(n) && !/FW Update/i.test(n);
+export const NOT_LINKED = "the editor isn't linked: open the compagnon editor, then Agent (MCP)… → tick “Let the agent use this editor”";
 
 export class Session {
   constructor(X = loadE1()) {
     this.X = X;
-    this.scene = X.defaultScene();
-    this.base = null;      /* the E16's scene (blob), as last read or sent */
-    this.source = "default scene (nothing read yet)";
-    this.client = null;
-    this.dev = null;       /* { kind: "midi" | "demo", input, output, close } */
-    this.hello = null;
-    this.state = null;     /* the E16's last STATE */
+    this.scene = X.defaultScene(); /* the editor's, once linked */
+    this.base = null;      /* the E16's scene (blob), as the editor last read or sent it */
     this.undo = [];
-    this.link = null;      /* the editor, linked (link.mjs): its scene is this one, and it has the E16 */
+    this.link = null;      /* the editor (link.mjs) */
     this.linkBlob = null;  /* the scene as the editor last had it */
     this.linkInfo = null;  /* () => the link's state, when the server listens */
     this.lastWhat = "";
@@ -380,37 +366,38 @@ export class Session {
     }
   }
   dirty() { return !this.base || !same(this.X.encode(this.scene), this.base); }
+  needLink() {
+    if (!this.link) throw new Error(NOT_LINKED + (this.linkInfo ? ` (server: ${this.linkInfo()})` : ""));
+    return this.link;
+  }
   status() {
     const L = this.link, st = (L && L.status) || {};
-    const editor = L ? { linked: L.origin || true, page: st.page, knob: st.knob }
-      : this.linkInfo ? `not linked (${this.linkInfo()}): in the editor, Agent (MCP)… → Link this editor` : undefined;
+    if (!L) return { linked: false, how: NOT_LINKED, server: this.linkInfo ? this.linkInfo() : undefined };
     return {
-      editor,
-      connected: L ? (st.connected ? `through the editor: ${st.ports}` : "the editor isn't connected to the E16")
-        : this.dev ? (this.dev.kind === "demo" ? "simulated E16" : `${this.dev.input} / ${this.dev.output}`) : false,
-      device: L ? st.device || null : this.hello ? `${this.hello.name}, protocol ${this.hello.proto}, format ${this.hello.fmt}` : null,
-      e16State: L ? st.e16State || null : this.state, scene: this.scene.title, source: this.source,
-      unsent: this.base ? this.dirty() : "no E16 scene read yet", undoSteps: this.undo.length,
+      linked: L.origin || true, page: st.page, knob: st.knob, scene: this.scene.title,
+      e16: st.connected ? `connected: ${st.ports}` : "the editor isn't connected to the E16",
+      device: st.device || undefined, e16State: st.e16State || undefined,
+      unsent: this.base ? this.dirty() : "the editor hasn't read the E16's scene yet", undoSteps: this.undo.length,
     };
   }
 
-  /* -- the editor link (link.mjs) -- */
-  linked(link) {
-    if (this.client) this.disconnect(); /* the editor has the E16 */
+  /* -- the link (link.mjs) -- */
+  linked(link) { /* a new editor: its scene; the old undo steps were another scene's */
     this.link = link;
     this.linkBlob = null;
+    this.undo = [];
   }
   editorScene(blob, base) { /* the editor's scene, on linking and on every change there */
     const X = this.X;
     if (blob.length !== X.BLOB_SIZE) throw new Error(`${blob.length} bytes, not ${X.BLOB_SIZE}`);
     const first = !this.linkBlob;
     this.linkBlob = blob;
-    if (!same(blob, X.encode(this.scene))) {
+    if (first) this.scene = X.decode(blob).scene;
+    else if (!same(blob, X.encode(this.scene))) {
       const { scene } = X.decode(blob);
-      this.edit(first ? "linked: the editor's scene" : "changed in the editor", () => { this.scene = scene; });
+      this.edit("changed in the editor", () => { this.scene = scene; });
     }
     this.base = base && base.length === X.BLOB_SIZE ? base : null;
-    this.source = "the editor";
   }
   syncEditor() { /* after each tool: the agent's edit to the editor */
     if (!this.link) return;
@@ -419,138 +406,22 @@ export class Session {
     this.linkBlob = blob;
     this.link.send({ t: "scene", blob: Buffer.from(blob).toString("base64"), what: this.lastWhat || "edit" });
   }
-  need() {
-    if (!this.client) throw new Error("not connected: call e16_connect first (demo: true for a simulated E16)");
-    return this.client;
-  }
 
-  /* -- MIDI -- */
-  ports() {
-    const m = midi();
-    if (!m) return { error: `MIDI unavailable: ${midiErr && midiErr.message}. Run npm install in app/mcp.` };
-    const names = (p) => { const n = Array.from({ length: p.getPortCount() }, (_, i) => p.getPortName(i)); p.closePort(); return n; };
-    return { inputs: names(new m.Input()), outputs: names(new m.Output()) };
+  /* -- the editor's Read / Send buttons, on its own E16 connection -- */
+  async read() { /* the editor reads, adopts, and sends its scene before answering */
+    await this.needLink().request("read");
+    return { read: this.scene.title };
   }
-
-  async connect({ demo = false, input, output } = {}) {
-    if (this.link) throw new Error("the editor is linked and has the E16: scene_read, scene_send and e16_* go through it. To connect directly, turn the editor's link off (or close it).");
-    this.disconnect();
-    const X = this.X, onState = (st) => { this.state = st; };
-    if (demo) {
-      const sim = X.simDevice(this.base ? X.decode(this.base).scene : X.defaultScene());
-      const client = X.makeClient((bytes) => sim.receive(bytes).forEach((r) => setTimeout(() => client.handle(r), 1)), { onState });
-      this.client = client;
-      this.dev = { kind: "demo", sim, close() {} };
-    } else {
-      const m = midi();
-      if (!m) throw new Error(`MIDI unavailable: ${midiErr && midiErr.message}`);
-      const inp = new m.Input(), out = new m.Output();
-      const pick = (p, want, kind) => {
-        const names = Array.from({ length: p.getPortCount() }, (_, i) => p.getPortName(i));
-        let i = -1;
-        if (want) i = names.findIndex((n) => n === want);
-        if (want && i < 0) i = names.findIndex((n) => n.toLowerCase().includes(String(want).toLowerCase()));
-        if (!want) i = names.findIndex((n) => isE16(n) && /Launcher/i.test(n));
-        if (!want && i < 0) i = names.findIndex(isE16);
-        if (i < 0) throw new Error(`no ${kind} port ${want ? `matching "${want}"` : "with E16 in its name"} (${kind}s: ${names.join(", ") || "none"}). Is the E16 plugged in, with compagnon running?`);
-        return { i, name: names[i] };
-      };
-      let a, b;
-      try {
-        a = pick(inp, input, "input");
-        b = pick(out, output, "output");
-        inp.ignoreTypes(false, true, true); /* SysEx in; no clock, no active sensing */
-        try { inp.openPort(a.i); } catch (e) { throw busy(a.name, e); }
-        try { out.openPort(b.i); } catch (e) { inp.closePort(); throw busy(b.name, e); }
-      } catch (e) {
-        inp.closePort(); out.closePort();
-        throw e;
-      }
-      const client = X.makeClient((bytes) => out.sendMessage(Array.from(bytes)), { onState });
-      inp.on("message", (_dt, msg) => { if (msg[0] === 0xF0) client.handle(Uint8Array.from(msg)); });
-      this.client = client;
-      this.dev = { kind: "midi", input: a.name, output: b.name, close() { inp.removeAllListeners(); inp.closePort(); out.closePort(); } };
-    }
-    let hi;
-    try { hi = await X.hello(this.client); }
-    catch (e) {
-      const why = e.code === X.ERR.BAD_CMD ? "compagnon on the E16 is too old for the editor commands: update compagnon.e16app"
-        : "no answer: is compagnon running on the E16 (launcher menu)?";
-      this.disconnect();
-      throw new Error(`HELLO failed (${e.message}): ${why}`);
-    }
-    if (!X.compatible(hi)) {
-      this.disconnect();
-      throw new Error(`the E16 runs ${hi.name} protocol ${hi.proto}, scene format ${hi.fmt}; this server knows protocol ${X.PROTO}, format ${X.FMT}: use the editor and app from the same release`);
-    }
-    this.hello = hi;
-    const keep = !!this.base && this.dirty(); /* as the editor: edits not sent yet stay */
-    const r = await this.read({ adopt: !keep });
-    await X.stateReq(this.client).catch(() => {});
-    return { ...r, kept: keep ? "the scene being edited has changes: kept (scene_send puts them on the E16, scene_read discard: true takes the E16's)" : undefined };
-  }
-
-  disconnect() {
-    if (this.client) this.client.reset("disconnected");
-    if (this.dev) this.dev.close();
-    this.client = null; this.dev = null; this.hello = null; this.state = null;
-  }
-
-  async read({ adopt = true } = {}) {
-    if (this.link) { /* the editor reads, adopts, and sends its scene before answering */
-      await this.link.request("read");
-      return { read: this.scene.title, via: "the editor" };
-    }
-    const X = this.X, blob = await X.readBlob(this.need());
-    const { scene, fixed } = X.decode(blob);
-    this.base = X.encode(scene);
-    if (adopt) {
-      this.edit("read from the E16", () => { this.scene = scene; });
-      this.source = "read from the E16";
-    }
-    return { read: scene.title, adopted: adopt, fixedFields: fixed || undefined };
-  }
-
   async send() {
-    if (this.link) {
-      this.syncEditor();
-      const r = await this.link.request("send");
-      return { sent: this.scene.title, result: r.result, via: "the editor" };
-    }
-    const X = this.X, client = this.need();
-    const fixed = X.sanitize(this.scene);
-    const blob = X.encode(this.scene);
-    const err = await X.writeBlob(client, blob);
-    this.base = blob;
-    this.source = "sent to the E16";
-    const text = err === X.ERR.OK ? "live and saved on the E16"
-      : err === X.ERR.BUSY ? "live; the E16 saves it in a moment (flash busy)"
-      : "live, but the E16 couldn't save it: lost when you leave compagnon. Send again.";
-    return { sent: this.scene.title, result: text, fixedFields: fixed || undefined };
+    const L = this.needLink();
+    this.syncEditor();
+    const r = await L.request("send");
+    return { sent: this.scene.title, result: r.result };
   }
-
-  /* -- plain commands (proto.h): ACK'd, one at a time -- */
-  async command(cmd, raw = []) {
-    if (this.link) return (await this.link.request("cmd", { cmd, raw })).err;
-    const r = await this.need().request(cmd, raw, { packed: false });
-    return r.err;
-  }
-  async page(p) { await this.command(this.X.CMD.PAGE, [int(p, 1, this.X.PAGES, "page") - 1]); return { page: p }; }
-  async save() { await this.command(this.X.CMD.SAVE); return { saved: true }; }
-  async presetName(slot, name) {
-    int(slot, 1, 16, "slot");
-    const n = ascii(name, 5, "preset name");
-    await this.command(this.X.CMD.PRESET_NAME, [slot - 1, ...[...n].map((ch) => ch.charCodeAt(0))]);
-    return { slot, name: n || `P${slot}` };
-  }
-  async refreshState() {
-    if (this.link) {
-      const st = await this.link.request("status");
-      if (this.link) this.link.status = st;
-      return st.e16State;
-    }
-    await this.X.stateReq(this.need());
-    return this.state;
+  async refreshStatus() {
+    const st = await this.needLink().request("status");
+    if (this.link) this.link.status = st;
+    return this.status();
   }
 
   /* -- files -- */
@@ -571,7 +442,7 @@ export class Session {
       info = { format: fmt, fixedFields: r.fixed || undefined };
     }
     this.edit(`open ${path.basename(f)}`, () => { this.scene = scene; });
-    this.source = `file ${f}`;
+
     return { opened: f, scene: scene.title, ...info };
   }
   saveFile(file, overwrite = false) {
@@ -593,9 +464,6 @@ export class Session {
   }
 }
 
-function busy(name, e) {
-  return new Error(`can't open "${name}" (${e.message}). Another app probably holds it: TouchDesigner, the web editor or a DAW. On Windows a MIDI port has one user at a time unless Windows MIDI Services runs multi-client.`);
-}
 function same(a, b) {
   if (!a || !b || a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;

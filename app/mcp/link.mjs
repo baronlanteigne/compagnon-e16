@@ -1,8 +1,7 @@
 /* compagnon MCP: the editor link. The server listens on ws://127.0.0.1:<port>;
- * the editor (Agent (MCP)… → Link) connects. Then the session's scene is
- * the editor's: the editor sends it on every change, the session sends its
- * edits back, and reads / sends / commands go through the editor's own
- * connection to the E16 (which keeps the E16's port).
+ * the editor (Agent (MCP)… → Let the agent use this editor) connects. Then
+ * the session's scene is the editor's: the editor sends it on every change,
+ * the session sends its edits back, and Read / Send are the editor's own.
  *
  * Messages (JSON text):
  *   editor -> server  {t:"hello", app, fmt, proto}
@@ -10,7 +9,7 @@
  *                     {t:"status", status}      the editor's E16 connection, page, selected knob
  *                     {t:"res", id, ok, result | error}
  *   server -> editor  {t:"scene", blob, what}   the agent's edit
- *                     {t:"req", id, op, args}   op: status, read, send, cmd {cmd, raw}
+ *                     {t:"req", id, op}         op: status, read, send
  * One editor at a time: a second one is closed (4001) until the first leaves. */
 import { WebSocketServer } from "ws";
 

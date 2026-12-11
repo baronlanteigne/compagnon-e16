@@ -43,9 +43,9 @@ SysEx `F0 7D 45 31 …`: preset name `32 <slot 0–15> <up to 5 ASCII> F7` · sa
 
 ## Agent control (MCP)
 
-[`app/mcp`](app/mcp): an MCP server, so an agent (Claude Code, Claude Desktop…) reads, edits, checks and sends scenes. Linked to the editor (**Agent (MCP)…** → *Let the agent use this editor*), it works on the scene open there, live, and sends through the editor; otherwise it talks to the E16 itself.
+[`app/mcp`](app/mcp): an MCP server, so an agent (Claude Code, Claude Desktop…) edits the scene open in the editor, live: pages, knobs, CC clash checks, and the editor's Read / Send. Turn it on in the editor: **Agent (MCP)…** → *Let the agent use this editor*.
 
-Setup: the editor's **Agent (MCP)…** button gives the install and register commands for your system and folder (it downloads [`compagnon-mcp.zip`](https://baronlanteigne.github.io/compagnon-e16/compagnon-mcp.zip)). Needs Node.js 20+. Without an E16, ask for demo mode.
+Setup: the editor's **Agent (MCP)…** button gives the install and register commands for your system and folder (it downloads [`compagnon-mcp.zip`](https://baronlanteigne.github.io/compagnon-e16/compagnon-mcp.zip)). Needs Node.js 20+.
 
 ## Build
 

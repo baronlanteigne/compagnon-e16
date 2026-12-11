@@ -1,7 +1,7 @@
 {
   "name": "compagnon-mcp",
-  "version": "0.1.0",
-  "description": "MCP server: an agent reads, edits and sends compagnon scenes on the OXI E16",
+  "version": "0.3.0",
+  "description": "MCP server: an agent edits the scene open in the compagnon editor (OXI E16)",
   "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
@@ -20,8 +20,5 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "ws": "^8.23.2",
     "zod": "^4.6.7"
-  },
-  "optionalDependencies": {
-    "@julusian/midi": "^3.9.0"
   }
 }

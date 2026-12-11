@@ -1,5 +1,7 @@
-/* compagnon MCP: the session against the simulated E16, then the server
- * over stdio as a client sees it. node test.mjs (run_tests.ps1 runs it). */
+/* compagnon MCP: the session's edits and checks, then the editor link
+ * with a fake editor over a real WebSocket (at the session, then through
+ * the server over stdio as a client sees it). node test.mjs (run_tests.ps1
+ * runs it). */
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -21,12 +23,10 @@ async function throws(f, re, what) {
 }
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
-/* ---- the session ---- */
+/* ---- the session (no editor: edits, checks, files) ---- */
 const S = new Session(), X = S.X;
-const r = await S.connect({ demo: true });
-ok(S.hello && S.hello.name === "compagnon", "demo HELLO");
-ok(r.adopted && S.status().connected === "simulated E16", "demo connect reads the scene");
-ok(S.dirty() === false, "nothing to send after a read");
+S.base = X.encode(S.scene); /* as if the editor had read it */
+ok(S.dirty() === false && S.status().linked === false, "a session, not linked");
 
 S.edit("t", () => {
   editControl(X, S.scene, S.ctl(1, 1), { label: "pos", colour: "#ff0000", dest1: { type: "cc14", channel: 1, cc: 1 } });
@@ -79,18 +79,8 @@ ok(c.notes.some((t) => t.startsWith("p6:")), "14-bit host: 7-bit CCs 0-63 noted"
 
 /* diff, send */
 ok(diff(X, X.decode(S.base).scene, S.scene).some((t) => t.startsWith("p1.k1.label: CC1 -> pos")), "diff names the change");
-const sent = await S.send();
-ok(/saved/.test(sent.result), "send: live and saved");
-ok(same(S.dev.sim.blob(), X.encode(S.scene)), "the E16 has the scene");
-ok(!S.dirty() && diff(X, X.decode(S.base).scene, S.scene).length === 0, "nothing left to send");
-
-/* plain commands */
-ok((await S.page(3)).page === 3, "page");
-await new Promise((res) => setTimeout(res, 20)); /* STATE follows the ACK */
-ok(S.state && S.state.page === 2, "STATE after a page change");
-ok((await S.presetName(5, "Verse")).name === "Verse", "preset name");
-ok((await S.save()).saved, "save");
-await throws(() => S.presetName(5, "toolong"), /longer/, "preset name length");
+await throws(() => S.send(), /isn't linked/, "send needs the editor");
+await throws(() => S.read(), /isn't linked/, "read needs the editor");
 
 /* undo */
 const n = S.undo.length, t0 = S.scene.title;
@@ -117,42 +107,6 @@ try {
     ok(o.imported && S.scene.ctls[0].dest[0].type === X.T_CC14, ".oxie16 import");
   }
 } finally { rmSync(dir, { recursive: true, force: true }); }
-S.disconnect();
-await throws(() => S.send(), /not connected/, "send needs a connection");
-
-/* ---- the server over stdio ---- */
-const client = new Client({ name: "test", version: "0" });
-await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(here, "server.mjs")], stderr: "ignore",
-  env: { ...process.env, COMPAGNON_LINK_PORT: "0" } }));
-const call = async (name, args = {}) => {
-  const res = await client.callTool({ name, arguments: args });
-  const text = res.content[0].text;
-  return res.isError ? { error: text } : JSON.parse(text);
-};
-const tools = (await client.listTools()).tools.map((t) => t.name);
-ok(tools.length === 19 && ["e16_connect", "controls_set", "scene_send", "scene_check"].every((t) => tools.includes(t)), `tools (${tools.length})`);
-ok((await call("e16_connect", { demo: true })).status.connected === "simulated E16", "server: demo connect");
-ok((await call("scene_get", { page: 1, knob: 1 })).label === "CC1", "server: one knob");
-const set = await call("controls_set", { items: [{ page: 1, knob: [1, 2], label: "grain", dest1: { type: "cc14" } }] });
-ok(set.changed && set.changed.length === 2 && set.unsent === true, "server: two knobs in one item");
-ok((await call("controls_set", { items: [{ page: 13, knob: 1, label: "x" }] })).error, "server: schema rejects page 13");
-ok(/discard/.test((await call("scene_read")).error || ""), "server: read guards unsent edits");
-ok((await call("scene_diff")).changes > 0, "server: diff");
-ok(/saved/.test((await call("scene_send")).result), "server: send");
-ok((await call("scene_diff")).changes === 0, "server: nothing left to send");
-const all = await call("scene_get");
-ok(all.pages.length === 12 && all.pages[0].knobs[0].startsWith("k1 grain"), "server: overview");
-ok((await call("scene_set", { settings: { pcChannel: 17 } })).error, "server: setting range");
-ok((await call("scene_set", { settings: { txPage: 0 } })).txPage === 0, "server: setting");
-ok((await call("scene_set", { settings: { accel: "fine1" } })).accel === 12, "server: scene mode fine1");
-ok((await call("scene_set", { settings: { accel: "scene" } })).error, "server: scene mode can't be scene");
-const fk = await call("controls_set", { items: [{ page: 1, knob: 3, accel: "fine3" }] });
-ok(!fk.error && (await call("scene_get", { page: 1, knob: 3 })).accel === "fine3", "server: knob mode fine3");
-ok((await call("scene_set", { settings: { accel: "steps5" } })).error, "server: steps isn't the scene's mode");
-const sk = await call("controls_set", { items: [{ page: 1, knob: 3, accel: "steps5", push: "next" }] });
-const sk3 = await call("scene_get", { page: 1, knob: 3 });
-ok(!sk.error && sk3.accel === "steps5" && sk3.push === "next", "server: knob steps5, push next");
-await client.close();
 
 /* ---- the editor link: a fake editor over a real WebSocket ---- */
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -186,7 +140,6 @@ function fakeEditor(port, X, { title = "editor's", origin } = {}) {
     let result;
     if (m.op === "read") { E.scene = X.clone(E.e16); E.base = X.encode(E.scene); push(); result = { read: E.scene.title }; }
     else if (m.op === "send") { E.e16 = X.clone(E.scene); E.base = X.encode(E.scene); push(); result = { result: "live and saved on the E16" }; }
-    else if (m.op === "cmd") result = { err: 0 };
     else if (m.op === "status") result = { connected: true, ports: "sim", page: 2, knob: 5, e16State: { page: 3 } };
     ws.send(JSON.stringify(result ? { t: "res", id: m.id, ok: true, result } : { t: "res", id: m.id, ok: false, error: "no " + m.op }));
   };
@@ -201,14 +154,13 @@ ok(!originOk("https://evil.example") && !originOk("https://baronlanteigne.github
 const L2 = new Session();
 const lk = startLink(L2, { port: 0, timeoutMs: 2000 });
 await until(() => lk.port(), "link: listening");
-ok(/not linked .*listening on ws:\/\/127\.0\.0\.1:\d+/.test(L2.status().editor), "link: status before an editor links");
+ok(L2.status().linked === false && /listening on ws:\/\/127\.0\.0\.1:\d+/.test(L2.status().server), "link: status before an editor links");
 const E = fakeEditor(lk.port(), X);
 await until(() => L2.link && L2.scene.title === "editor's", "link: the editor's scene");
-ok(L2.link.origin === undefined && L2.status().editor.linked === true, "link: linked");
-ok(L2.dirty() === true && L2.status().unsent === "no E16 scene read yet", "link: the editor hasn't read the E16 yet");
+ok(L2.link.origin === undefined && L2.status().linked === true && L2.undo.length === 0, "link: linked (the editor's scene is no undo step)");
+ok(L2.dirty() === true && /hasn't read/.test(L2.status().unsent), "link: the editor hasn't read the E16 yet");
 await until(() => L2.link.status, "link: the editor's status");
-ok(L2.status().editor.page === 2 && L2.status().editor.knob === 5 && /through the editor: sim/.test(L2.status().connected), "link: page, knob, E16 via the editor");
-await throws(() => L2.connect({ demo: true }), /editor is linked/, "link: no direct connect while linked");
+ok(L2.status().page === 2 && L2.status().knob === 5 && /connected: sim/.test(L2.status().e16), "link: page, knob, the editor's E16");
 
 L2.edit("knobs", () => editControl(X, L2.scene, L2.ctl(1, 1), { label: "agent" }));
 L2.syncEditor();
@@ -227,15 +179,12 @@ await wait(30);
 ok(E.got.length === 1, "link: the editor's own change isn't echoed");
 
 const rd = await L2.read();
-ok(rd.via === "the editor" && L2.scene.title === "on the E16" && L2.dirty() === false, "link: read through the editor");
+ok(rd.read === "on the E16" && L2.scene.title === "on the E16" && L2.dirty() === false, "link: read through the editor");
 L2.edit("title", () => { L2.scene.title = "agentT"; });
 const sd = await L2.send();
-ok(sd.via === "the editor" && /saved/.test(sd.result) && E.e16.title === "agentT" && L2.dirty() === false, "link: send through the editor");
+ok(/saved/.test(sd.result) && E.e16.title === "agentT" && L2.dirty() === false, "link: send through the editor");
 ok(E.got.includes("title"), "link: the edit is synced before the send");
-await L2.page(4);
-const pr = E.reqs.find((m) => m.op === "cmd");
-ok(pr && pr.args.cmd === X.CMD.PAGE && pr.args.raw[0] === 3, "link: page command through the editor");
-ok((await L2.refreshState()).page === 3, "link: E16 state through the editor");
+ok((await L2.refreshStatus()).e16State.page === 3, "link: E16 state through the editor");
 
 const E2 = fakeEditor(lk.port(), X, { title: "second" });
 await until(() => E2.closed !== null, "link: a second editor is turned away");
@@ -246,38 +195,72 @@ ok(L2.link && L2.link.origin === undefined, "link: the first editor stays");
 
 E.ws.close();
 await until(() => !L2.link, "link: the editor leaves");
-ok(/not linked/.test(L2.status().editor) && L2.scene.title === "agentT", "link: the scene stays after the editor leaves");
-await throws(() => L2.send(), /not connected/, "link: no editor, no E16: send refused");
+ok(L2.status().linked === false, "link: the editor left");
+await throws(() => L2.send(), /isn't linked/, "link: no editor: send refused");
 const E3 = fakeEditor(lk.port(), X, { title: "third" });
 await until(() => L2.link && L2.scene.title === "third", "link: the next editor links");
+ok(L2.undo.length === 0, "link: a new editor starts a new undo history");
 E3.ws.close();
 await until(() => !L2.link, "link: third leaves");
 lk.close();
 
-/* the server process: tools reach a linked editor */
+/* ---- the server over stdio, with the fake editor ---- */
 const lp = 20000 + Math.floor(Math.random() * 20000);
-const c2 = new Client({ name: "test", version: "0" });
-await c2.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(here, "server.mjs")], stderr: "ignore",
+const client = new Client({ name: "test", version: "0" });
+await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(here, "server.mjs")], stderr: "ignore",
   env: { ...process.env, COMPAGNON_LINK_PORT: String(lp) } }));
-const call2 = async (name, args = {}) => {
-  const res = await c2.callTool({ name, arguments: args });
+const call = async (name, args = {}) => {
+  const res = await client.callTool({ name, arguments: args });
   return res.isError ? { error: res.content[0].text } : JSON.parse(res.content[0].text);
 };
-ok(/not linked/.test((await call2("e16_status")).editor), "server link: not linked yet");
+const tools = (await client.listTools()).tools.map((t) => t.name);
+ok(tools.length === 13 && ["editor_status", "controls_set", "scene_send", "scene_check"].every((t) => tools.includes(t)) &&
+  !tools.some((t) => t.startsWith("e16_")), `tools (${tools.length}): the editor's only`);
+const st0 = await call("editor_status");
+ok(st0.linked === false && /Let the agent use this editor/.test(st0.how), "server: not linked, says how");
+ok(/isn't linked/.test((await call("controls_set", { items: [{ page: 1, knob: 1, label: "x" }] })).error || ""), "server: edits need the editor");
+ok(/isn't linked/.test((await call("scene_get")).error || ""), "server: reads need the editor");
 let E4 = null;
 for (let i = 0; i < 50 && !(E4 && E4.ws.readyState === 1); i++) { E4 = fakeEditor(lp, X, { title: "srv" }); await wait(50); }
 let st4 = null;
-for (let i = 0; i < 50; i++) { st4 = await call2("e16_status"); if (st4.editor && st4.editor.linked) break; await wait(20); }
-ok(st4.editor.linked === true && st4.editor.page === 2 && st4.scene === "srv", "server link: linked, the editor's scene and page");
-await call2("controls_set", { items: [{ page: 1, knob: 1, label: "via mcp" }] });
-await until(() => E4.got.includes("knobs"), "server link: a tool's edit reaches the editor");
-ok(E4.scene.ctls[0].label === "via mcp", "server link: the editor has it");
-const s4 = await call2("scene_send");
-ok(s4.via === "the editor" && E4.reqs.some((m) => m.op === "send") && E4.e16.ctls[0].label === "via mcp", "server link: send through the editor");
-ok(/editor is linked/.test((await call2("e16_connect", { demo: true })).error || ""), "server link: e16_connect refused while linked");
+for (let i = 0; i < 50; i++) { st4 = await call("editor_status"); if (st4.linked) break; await wait(20); }
+ok(st4.linked === true && st4.page === 2 && st4.scene === "srv", "server: linked, the editor's scene and page");
+ok((await call("scene_read")).read === "on the E16", "server: Read from E16, through the editor");
+ok((await call("scene_get", { page: 1, knob: 1 })).label === "CC1", "server: one knob");
+const set = await call("controls_set", { items: [{ page: 1, knob: [1, 2], label: "grain", dest1: { type: "cc14" } }] });
+ok(set.changed && set.changed.length === 2 && set.unsent === true, "server: two knobs in one item");
+await until(() => E4.got.includes("knobs") && E4.scene.ctls[1].label === "grain", "server: the edit reaches the editor");
+ok((await call("controls_set", { items: [{ page: 13, knob: 1, label: "x" }] })).error, "server: schema rejects page 13");
+ok(/discard/.test((await call("scene_read")).error || ""), "server: read guards unsent edits");
+ok((await call("scene_diff")).changes > 0, "server: diff");
+const s4 = await call("scene_send");
+ok(/saved/.test(s4.result) && E4.e16.ctls[0].label === "grain", "server: Send to E16, through the editor");
+ok((await call("scene_diff")).changes === 0, "server: nothing left to send");
+const all = await call("scene_get");
+ok(all.pages.length === 12 && all.pages[0].knobs[0].startsWith("k1 grain") && all.editor.linked === true, "server: overview");
+ok((await call("scene_set", { settings: { pcChannel: 17 } })).error, "server: setting range");
+ok((await call("scene_set", { settings: { txPage: 0 } })).txPage === 0, "server: setting");
+ok((await call("scene_set", { settings: { accel: "fine1" } })).accel === 12, "server: scene mode fine1");
+ok((await call("scene_set", { settings: { accel: "scene" } })).error, "server: scene mode can't be scene");
+const fk = await call("controls_set", { items: [{ page: 1, knob: 3, accel: "fine3" }] });
+ok(!fk.error && (await call("scene_get", { page: 1, knob: 3 })).accel === "fine3", "server: knob mode fine3");
+ok((await call("scene_set", { settings: { accel: "steps5" } })).error, "server: steps isn't the scene's mode");
+const sk = await call("controls_set", { items: [{ page: 1, knob: 3, accel: "steps5", push: "next" }] });
+const sk3 = await call("scene_get", { page: 1, knob: 3 });
+ok(!sk.error && sk3.accel === "steps5" && sk3.push === "next", "server: knob steps5, push next");
+await until(() => E4.scene.ctls[2].accel === X.ACC_STEPS + 3, "server: steps5 in the editor");
+E4.scene.ctls[3].label = "byuser";
+E4.push();
+await wait(100);
+ok((await call("scene_get", { page: 1, knob: 4 })).label === "byuser", "server: the user's edit in the editor");
+const un = await call("scene_undo");
+ok(un.undone === "changed in the editor", "server: undo the user's edit");
+await until(() => E4.scene.ctls[3].label !== "byuser", "server: the undo reaches the editor");
 E4.ws.close();
-await until(() => E4.closed !== null, "server link: editor closed");
-await c2.close();
+await until(() => E4.closed !== null, "server: editor closed");
+for (let i = 0; i < 50 && (await call("editor_status")).linked; i++) await wait(20);
+ok(/isn't linked/.test((await call("scene_diff")).error || ""), "server: the editor left: tools say so");
+await client.close();
 
 console.log(`mcp: ${checks} checks, ${fails} failed`);
 process.exitCode = fails ? 1 : 0; /* no process.exit: closing WebSockets would assert in libuv on Windows */

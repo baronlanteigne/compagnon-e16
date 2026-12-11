@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-/* compagnon MCP server (stdio): an agent reads, edits and sends compagnon
- * scenes on the OXI E16. With the editor linked (link.mjs) it works on the
- * editor's scene, live, through the editor; else on its own copy, with the
- * E16 over MIDI. Logic: compagnon.mjs. */
+/* compagnon MCP server (stdio): an agent edits the scene open in the
+ * compagnon editor, linked over a local WebSocket (link.mjs). Every tool
+ * but editor_status needs the editor linked. Logic: compagnon.mjs. */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -13,11 +12,11 @@ import { startLink, LINK_PORT } from "./link.mjs";
 
 const S = new Session();
 const X = S.X;
-const server = new McpServer({ name: "compagnon", version: "0.2.0" }, {
-  instructions: "If the compagnon editor is open with Agent (MCP)… → Link this editor on, every tool works on the editor's scene: " +
-    "edits show there as they happen (the user can undo them with Ctrl+Z), and scene_read / scene_send / e16_* go through the editor's " +
-    "connection to the E16. e16_status says whether the editor is linked, and which page and knob it shows. " +
-    "Without the link, the tools work on this server's own copy and e16_connect talks to the E16 directly.",
+const server = new McpServer({ name: "compagnon", version: "0.3.0" }, {
+  instructions: "These tools edit the scene open in the compagnon editor (a web page). The user turns the link on in the editor: " +
+    "Agent (MCP)… → Let the agent use this editor. Edits show there as they happen (the user can undo them with Ctrl+Z), and the user's " +
+    "edits there show here. scene_read / scene_send are the editor's Read from E16 / Send to E16 buttons. editor_status says whether " +
+    "the editor is linked and which page and knob it shows; if it isn't linked, ask the user to turn the link on.",
 });
 const port = process.env.COMPAGNON_LINK_PORT === undefined ? LINK_PORT : Number(process.env.COMPAGNON_LINK_PORT);
 const link = port > 0 ? startLink(S, {
@@ -26,9 +25,12 @@ const link = port > 0 ? startLink(S, {
 }) : null;
 
 const out = (v) => ({ content: [{ type: "text", text: JSON.stringify(v, null, 1) }] });
-function tool(name, description, inputSchema, fn, annotations = {}) {
+function tool(name, description, inputSchema, fn, annotations = {}, { unlinked = false } = {}) {
   server.registerTool(name, { description, inputSchema, annotations }, async (args) => {
-    try { return out(await fn(args || {})); }
+    try {
+      if (!unlinked) S.needLink();
+      return out(await fn(args || {}));
+    }
     catch (e) { return { isError: true, content: [{ type: "text", text: e.message || String(e) }] }; }
     finally { S.syncEditor(); } /* linked: the agent's edit shows in the editor */
   });
@@ -69,32 +71,14 @@ const controlEdit = {
   dest1: dest.optional(), dest2: dest.optional(),
 };
 
-/* ---- connection ---- */
-tool("e16_ports", "List MIDI input and output ports.", {}, () => S.ports(), { readOnlyHint: true });
-
-tool("e16_connect",
-  "Not needed when the editor is linked (it has the E16). " +
-  "Connect to the E16 running compagnon (USB MIDI; picks ports with E16 in the name, the Launcher one first) and read its scene, " +
-  "or demo: true for a simulated E16. Edits not sent yet are kept; otherwise the E16's scene becomes the one being edited. " +
-  "On Windows a port has one user at a time: TouchDesigner, the web editor or a DAW holding the E16 blocks this.",
-  { demo: z.boolean().optional(), input: z.string().optional().describe("input port name (or part of it)"),
-    output: z.string().optional().describe("output port name (or part of it)") },
-  async (a) => ({ ...(await S.connect(a)), status: S.status() }));
-
-tool("e16_disconnect", "Close the E16's MIDI ports (frees them for other apps).", {}, () => { S.disconnect(); return S.status(); });
-
-tool("e16_status", "The editor link (and the page and knob the editor shows), the E16 connection, the E16's state (page, preset, looper, unsaved) " +
-  "and whether the scene has unsent edits.", {},
-  async () => { if (S.client || S.link) await S.refreshState().catch(() => {}); return S.status(); }, { readOnlyHint: true });
-
-tool("e16_page", "Show a page on the E16 (1-12).", { page }, (a) => S.page(a.page));
-tool("e16_save", "Make the E16 save its scene and preset names to its flash now.", {}, () => S.save());
-tool("e16_preset_name", "Name a preset slot on the E16 (up to 5 chars; empty = back to P<n>). Saved by e16_save or on leaving compagnon.",
-  { slot: z.number().int().min(1).max(16), name: label(5) }, (a) => S.presetName(a.slot, a.name));
+/* ---- the editor ---- */
+tool("editor_status", "Whether the editor is linked; then the page and knob it shows, its connection to the E16, the E16's state " +
+  "(page, preset, looper, unsaved) and whether the scene has changes not sent to the E16.", {},
+  async () => (S.link ? S.refreshStatus().catch(() => S.status()) : S.status()), { readOnlyHint: true }, { unlinked: true });
 
 /* ---- the scene ---- */
 tool("scene_get",
-  "Read the scene being edited. No args: settings, then each page with one line a knob. page: that page's knobs in full. page + knob: one knob.",
+  "Read the editor's scene. No args: the link status, settings, then each page with one line a knob. page: that page's knobs in full. page + knob: one knob.",
   { page: page.optional(), knob: knob.optional() },
   (a) => {
     const s = S.scene;
@@ -105,7 +89,7 @@ tool("scene_get",
       return { ...pageView(X, s, p), knobs: Array.from({ length: X.ENC }, (_, e) => controlView(X, s, p * X.ENC + e)) };
     }
     return {
-      status: S.status(), settings: settingsView(s),
+      editor: S.status(), settings: settingsView(s),
       pages: Array.from({ length: X.PAGES }, (_, p) => ({
         ...pageView(X, s, p), knobs: Array.from({ length: X.ENC }, (_, e) => controlLine(X, s, p * X.ENC + e)),
       })),
@@ -147,37 +131,38 @@ tool("scene_check",
   { fourteen_bit_host: z.boolean().optional() },
   (a) => check(X, S.scene, { fourteen: !!a.fourteen_bit_host }), { readOnlyHint: true });
 
-tool("scene_diff", "What changed in the scene being edited since it was last read from or sent to the E16.", {},
+tool("scene_diff", "What changed in the editor's scene since it was last read from or sent to the E16.", {},
   () => {
-    if (!S.base) return { note: "no E16 scene read yet: nothing to compare with" };
+    if (!S.base) return { note: "the editor hasn't read the E16's scene yet: nothing to compare with" };
     const d = diff(X, X.decode(S.base).scene, S.scene);
     return { changes: d.length, diff: d.slice(0, 300), more: d.length > 300 ? d.length - 300 : undefined };
   }, { readOnlyHint: true });
 
-tool("scene_undo", "Undo the last change to the scene being edited (one tool call = one step).", {}, () => S.undoLast());
+tool("scene_undo", "Undo the last change to the editor's scene (one tool call, or one change by the user in the editor, = one step).", {},
+  () => S.undoLast());
 
-tool("scene_new", "Start from the default scene (undo brings the old one back).", {},
-  () => { S.edit("new scene", () => { S.scene = X.defaultScene(); }); S.source = "default scene"; return S.status(); });
+tool("scene_new", "Put the default scene in the editor, like its New button (undo brings the old one back).", {},
+  () => { S.edit("new scene", () => { S.scene = X.defaultScene(); }); return S.status(); });
 
-tool("scene_read", "Read the E16's scene again. With unsent edits, discard: true is needed (undo brings them back).",
+tool("scene_read", "The editor's Read from E16: the E16's scene replaces the editor's. With unsent changes, discard: true is needed (undo brings them back).",
   { discard: z.boolean().optional() },
   async (a) => {
     if (S.base && S.dirty() && !a.discard) throw new Error("the scene has unsent edits: scene_send them, or pass discard: true");
-    return S.read({ adopt: true });
+    return S.read();
   });
 
 tool("scene_send",
-  "Send the scene being edited to the E16: it replaces the E16's whole scene, live, and the E16 saves it. Check scene_diff first.",
+  "The editor's Send to E16: the editor's scene replaces the E16's whole scene, live, and the E16 saves it. Check scene_diff first.",
   {}, () => S.send(), { destructiveHint: true });
 
-tool("scene_open", "Open a scene file: .e16scene, scene00a.bin / scene00b.bin from the E16's drive, or an OXI App .oxie16 (imported).",
+tool("scene_open", "Open a scene file into the editor: .e16scene, scene00a.bin / scene00b.bin from the E16's drive, or an OXI App .oxie16 (imported).",
   { path: z.string().describe("absolute path") }, (a) => S.open(a.path));
 
-tool("scene_save_file", "Save the scene being edited as a .e16scene file (the editor opens it).",
+tool("scene_save_file", "Save the editor's scene as a .e16scene file (the editor opens it).",
   { path: z.string().describe("absolute path; .e16scene added if no extension"), overwrite: z.boolean().optional() },
   (a) => S.saveFile(a.path, !!a.overwrite));
 
-const close = () => { try { S.disconnect(); if (link) link.close(); } catch { /* closing anyway */ } };
+const close = () => { try { if (link) link.close(); } catch { /* closing anyway */ } };
 process.on("exit", close);
 process.stdin.on("close", () => { close(); process.exit(0); });
 await server.connect(new StdioServerTransport());
