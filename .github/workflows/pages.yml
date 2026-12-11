@@ -15,7 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: mkdir site && cp app/editor/compagnon-editor.html site/index.html
+      - name: editor + the MCP server zip (its own copy of the editor: the codec)
+        run: |
+          mkdir -p site mcp
+          cp app/editor/compagnon-editor.html site/index.html
+          cp app/mcp/server.mjs app/mcp/compagnon.mjs app/mcp/package.json app/mcp/package-lock.json \
+             app/mcp/README.md app/editor/compagnon-editor.html LICENSE mcp/
+          (cd mcp && zip -q -X ../site/compagnon-mcp.zip *)
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -45,12 +45,7 @@ SysEx `F0 7D 45 31 …`: preset name `32 <slot 0–15> <up to 5 ASCII> F7` · sa
 
 [`app/mcp`](app/mcp): an MCP server, so an agent (Claude Code, Claude Desktop…) reads, edits, checks and sends scenes as the editor does.
 
-```
-cd app/mcp; npm install
-claude mcp add compagnon -- node <full path>/app/mcp/server.mjs
-```
-
-`e16_connect` with `demo: true` tries it without an E16. Windows: one app per MIDI port, so close the web editor (or TouchDesigner's E16 port) first.
+Setup: the editor's **Agent (MCP)…** button gives the install and register commands for your system and folder (it downloads [`compagnon-mcp.zip`](https://baronlanteigne.github.io/compagnon-e16/compagnon-mcp.zip)). Needs Node.js 20+. Without an E16, ask for demo mode.
 
 ## Build
 

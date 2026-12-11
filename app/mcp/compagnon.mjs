@@ -10,7 +10,11 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const EDITOR = process.env.COMPAGNON_EDITOR || path.join(here, "..", "editor", "compagnon-editor.html");
+/* The editor page whose codec block this uses: $COMPAGNON_EDITOR, else the
+ * copy next to this file (the compagnon-mcp.zip install), else the repo's. */
+const EDITORS = [process.env.COMPAGNON_EDITOR, path.join(here, "compagnon-editor.html"),
+  path.join(here, "..", "editor", "compagnon-editor.html")].filter(Boolean);
+export const EDITOR = EDITORS.find((f) => existsSync(f)) || EDITORS[EDITORS.length - 1];
 
 export function loadE1(file = EDITOR) {
   const html = readFileSync(file, "utf8");
