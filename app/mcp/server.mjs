@@ -1,22 +1,36 @@
 #!/usr/bin/env node
 /* compagnon MCP server (stdio): an agent reads, edits and sends compagnon
- * scenes on the OXI E16, as the web editor does. Logic: compagnon.mjs. */
+ * scenes on the OXI E16. With the editor linked (link.mjs) it works on the
+ * editor's scene, live, through the editor; else on its own copy, with the
+ * E16 over MIDI. Logic: compagnon.mjs. */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import {
   Session, ENUMS, SCENE_DOC, settingsView, pageView, controlView, controlLine, editControl, editPage, editScene, check, diff,
 } from "./compagnon.mjs";
+import { startLink, LINK_PORT } from "./link.mjs";
 
 const S = new Session();
 const X = S.X;
-const server = new McpServer({ name: "compagnon", version: "0.1.0" });
+const server = new McpServer({ name: "compagnon", version: "0.2.0" }, {
+  instructions: "If the compagnon editor is open with Agent (MCP)… → Link this editor on, every tool works on the editor's scene: " +
+    "edits show there as they happen (the user can undo them with Ctrl+Z), and scene_read / scene_send / e16_* go through the editor's " +
+    "connection to the E16. e16_status says whether the editor is linked, and which page and knob it shows. " +
+    "Without the link, the tools work on this server's own copy and e16_connect talks to the E16 directly.",
+});
+const port = process.env.COMPAGNON_LINK_PORT === undefined ? LINK_PORT : Number(process.env.COMPAGNON_LINK_PORT);
+const link = port > 0 ? startLink(S, {
+  port, origins: (process.env.COMPAGNON_LINK_ORIGINS || "").split(",").map((o) => o.trim()).filter(Boolean),
+  log: (m) => console.error("compagnon MCP: " + m),
+}) : null;
 
 const out = (v) => ({ content: [{ type: "text", text: JSON.stringify(v, null, 1) }] });
 function tool(name, description, inputSchema, fn, annotations = {}) {
   server.registerTool(name, { description, inputSchema, annotations }, async (args) => {
     try { return out(await fn(args || {})); }
     catch (e) { return { isError: true, content: [{ type: "text", text: e.message || String(e) }] }; }
+    finally { S.syncEditor(); } /* linked: the agent's edit shows in the editor */
   });
 }
 
@@ -59,6 +73,7 @@ const controlEdit = {
 tool("e16_ports", "List MIDI input and output ports.", {}, () => S.ports(), { readOnlyHint: true });
 
 tool("e16_connect",
+  "Not needed when the editor is linked (it has the E16). " +
   "Connect to the E16 running compagnon (USB MIDI; picks ports with E16 in the name, the Launcher one first) and read its scene, " +
   "or demo: true for a simulated E16. Edits not sent yet are kept; otherwise the E16's scene becomes the one being edited. " +
   "On Windows a port has one user at a time: TouchDesigner, the web editor or a DAW holding the E16 blocks this.",
@@ -68,8 +83,9 @@ tool("e16_connect",
 
 tool("e16_disconnect", "Close the E16's MIDI ports (frees them for other apps).", {}, () => { S.disconnect(); return S.status(); });
 
-tool("e16_status", "Connection, the E16's state (page, preset, looper, unsaved) and whether the scene has unsent edits.", {},
-  async () => { if (S.client) await S.refreshState().catch(() => {}); return S.status(); }, { readOnlyHint: true });
+tool("e16_status", "The editor link (and the page and knob the editor shows), the E16 connection, the E16's state (page, preset, looper, unsaved) " +
+  "and whether the scene has unsent edits.", {},
+  async () => { if (S.client || S.link) await S.refreshState().catch(() => {}); return S.status(); }, { readOnlyHint: true });
 
 tool("e16_page", "Show a page on the E16 (1-12).", { page }, (a) => S.page(a.page));
 tool("e16_save", "Make the E16 save its scene and preset names to its flash now.", {}, () => S.save());
@@ -161,7 +177,7 @@ tool("scene_save_file", "Save the scene being edited as a .e16scene file (the ed
   { path: z.string().describe("absolute path; .e16scene added if no extension"), overwrite: z.boolean().optional() },
   (a) => S.saveFile(a.path, !!a.overwrite));
 
-const close = () => { try { S.disconnect(); } catch { /* closing anyway */ } };
+const close = () => { try { S.disconnect(); if (link) link.close(); } catch { /* closing anyway */ } };
 process.on("exit", close);
 process.stdin.on("close", () => { close(); process.exit(0); });
 await server.connect(new StdioServerTransport());

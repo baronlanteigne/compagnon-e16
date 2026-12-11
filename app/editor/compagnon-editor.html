@@ -147,6 +147,11 @@ dialog#mcpDlg::backdrop { background: rgba(0, 0, 0, .55); }
 #mcpDlg .cmd pre { flex: 1; margin: 0; font-family: var(--mono); font-size: 11.5px; background: var(--bg); border: 1px solid var(--edge);
   border-radius: 6px; padding: 7px 9px; white-space: pre-wrap; word-break: break-all; user-select: all; }
 #mcpDlg .cmd button { flex: none; width: 64px; }
+#mcpDlg .opts input.port { width: 70px; font-family: var(--mono); font-size: 12px; }
+#mcpDlg .lstate { font-size: 12px; color: var(--muted); }
+#mcpDlg .lstate.linked { color: var(--ok); }
+#mcpDlg .lstate.refused { color: var(--warn); }
+#mcpBtn.linked { border-color: var(--ok); color: var(--ok); }
 footer { border-top: 1px solid var(--edge); padding: 6px 14px; display: flex; gap: 14px; align-items: flex-start; }
 #log { list-style: none; margin: 0; padding: 0; height: 64px; overflow: auto; font-family: var(--mono); font-size: 11.5px; flex: 1; color: var(--muted); }
 #log li.err { color: var(--bad); }
@@ -182,7 +187,7 @@ footer .keys { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
   <button id="revertBtn" title="Back to the scene on the E16">Revert</button>
   <button id="newBtn" title="A blank scene">New</button>
   <span class="sep"></span>
-  <button id="mcpBtn" title="Let an AI agent (Claude Code, Claude Desktop…) read, edit and send scenes: how to set it up">Agent (MCP)…</button>
+  <button id="mcpBtn" title="Let an AI agent (Claude Code, Claude Desktop…) use this editor: link it, and how to set it up">Agent (MCP)…</button>
   <input type="file" id="fileIn" hidden>
 </nav>
 <dialog id="mcpDlg"></dialog>
@@ -1026,6 +1031,10 @@ globalThis.E1 = (() => {
     follow: ls.get("follow", "1") === "1",
     busy: false, hello: null, dev: null,
   };
+  /* the Agent link (app/mcp's server on this computer, over a local WebSocket): see linkOpen */
+  const LINK_PORT = 8717;
+  const link = { on: ls.get("mcp.link", "0") === "1", port: Number(ls.get("mcp.port", LINK_PORT)) || LINK_PORT,
+    ws: null, state: "off", sent: null, sentBase: null, status: "", timer: 0, statusTimer: 0, fails: 0 };
   /* drafts from an older editor are an older format: convert (format 3
    * drafts are the size of format 4's and carry no "draftFmt") */
   const draftFmt = Number(ls.get("draftFmt", "3")) || 3;
@@ -1065,6 +1074,7 @@ globalThis.E1 = (() => {
     $("revertBtn").disabled = !S.base || S.busy || !dirty();
     $("pasteKnob").disabled = !S.clip;
     $("pastePage").disabled = !S.pageClip;
+    linkStatusSoon();
   }
   function updateDirty() {
     const d = $("dirty");
@@ -1079,6 +1089,7 @@ globalThis.E1 = (() => {
       ls.set("draft", b64e(X.encode(S.scene)));
       ls.set("draftFmt", String(X.FMT));
       ls.set("base", S.base ? b64e(S.base) : null);
+      linkPush();
     }, 250);
   }
   function changed() { renderTabs(); renderGrid(); updateDirty(); saveDraft(); }
@@ -1272,6 +1283,7 @@ globalThis.E1 = (() => {
     return `${n} · ch${ch}${x.channel ? "" : "ᵖ"}${x.dflags & X.DF_BIPOLAR ? " ±" : ""}`;
   }
   function renderGrid() {
+    linkStatusSoon(); /* the page and knob shown */
     const pg = S.scene.pages[S.page], bulk = multi();
     $("grid").replaceChildren(...range(X.ENC).map((e) => {
       const k = S.scene.ctls[S.page * X.ENC + e], sp = k.special;
@@ -1951,6 +1963,15 @@ globalThis.E1 = (() => {
   }
   function renderMcp() {
     const os = ls.get("mcp.os", guessOs()), dir = ls.get("mcp.dir." + os, mcpDirDefault(os));
+    const linkChk = h("input", { type: "checkbox" });
+    linkChk.checked = link.on;
+    linkChk.onchange = () => linkSet(linkChk.checked);
+    const linkPort = h("input", { type: "number", class: "port", min: 1024, max: 65535, value: link.port });
+    linkPort.onchange = () => {
+      const p = Math.round(Number(linkPort.value));
+      if (p >= 1024 && p <= 65535 && p !== link.port) { link.port = p; ls.set("mcp.port", p === LINK_PORT ? null : String(p)); if (link.on) linkSet(true); }
+      else linkPort.value = link.port;
+    };
     const c = mcpCmds(os, dir), shell = os === "win" ? "PowerShell" : "Terminal";
     const dirIn = h("input", { type: "text", spellcheck: "false", value: dir });
     dirIn.onchange = () => { ls.set("mcp.dir." + os, dirIn.value.trim() || null); renderMcp(); };
@@ -1958,8 +1979,17 @@ globalThis.E1 = (() => {
     dlg.replaceChildren(
       h("div", { class: "top" }, h("h2", {}, "Agent control (MCP)"),
         h("button", { class: "small", title: "Close (Esc)", onclick: () => dlg.close() }, "✕")),
-      h("p", { class: "muted" }, "An MCP server lets an AI agent (Claude Code, Claude Desktop, …) do what this editor does: read, edit, check and send the E16's scene. " +
-        "It runs on your computer and talks to the E16 over USB MIDI. These commands set it up; they depend on your system and the folder."),
+      h("p", { class: "muted" }, "An MCP server lets an AI agent (Claude Code, Claude Desktop, …) read, edit, check and send scenes. It runs on your computer. " +
+        "Linked to this editor, the agent works on the scene shown here; not linked, it keeps its own copy and talks to the E16 over USB MIDI itself."),
+      h("h3", {}, "Link this editor"),
+      h("div", { class: "opts" },
+        h("label", {}, linkChk, "Let the agent use this editor"),
+        h("label", {}, "Port", linkPort),
+        h("span", { class: "lstate " + link.state }, linkText())),
+      h("p", { class: "muted" }, "On: the agent's edits show here as it makes them (Ctrl+Z undoes them), and it reads and sends through this editor's connection to the E16. " +
+        "It needs the MCP server running: an agent session that has it (set up below). Chrome may ask once to let this page reach apps on this computer."),
+      h("h3", {}, "Setup"),
+      h("p", { class: "muted" }, "Once per computer. The commands depend on your system and the folder."),
       h("div", { class: "opts" },
         h("label", {}, "System", h("span", { class: "seg" }, Object.entries(MCP_OS).map(([k, t]) =>
           h("button", { class: k === os ? "on" : "", onclick: () => { ls.set("mcp.os", k); renderMcp(); } }, t)))),
@@ -1975,11 +2005,13 @@ globalThis.E1 = (() => {
       h("p", {}, "Claude Desktop: Settings → Developer → Edit Config, and put this inside ", h("code", {}, "\"mcpServers\": { }"), ":"),
       cmdBox(c.desktop),
       h("h3", {}, "4 · Use it"),
-      h("p", {}, "Start a new session and ask, e.g. “connect to the E16 with compagnon and check the scene for CC clashes”. Without an E16: “… in demo mode”."),
+      h("p", {}, "Turn on ", h("b", {}, "Link this editor"), " above, start a new agent session and ask, e.g. “with compagnon, check the scene for CC clashes and fix them”. " +
+        "The agent sees the page and knob you have selected here."),
       h("h3", {}, "Good to know"),
       h("ul", {},
-        h("li", {}, "The agent's changes show here after ", h("b", {}, "Read from E16"), ". Don't read or send from both at once."),
-        h("li", {}, "Windows: if another app holds the E16's port (this editor, TouchDesigner, a DAW), the agent can't open it: close that app. With Windows MIDI Services they share it."),
+        h("li", {}, "Linked, you and the agent edit the same scene: the last change wins, so don't both edit the same knob at once."),
+        h("li", {}, "Not linked, the agent has its own copy: its changes show here after ", h("b", {}, "Read from E16"), ". Don't read or send from both at once. " +
+          "On Windows it can't open the E16's port while another app holds it (this editor, TouchDesigner, a DAW), unless Windows MIDI Services lets them share it."),
         h("li", {}, "By hand: ", h("a", { href: MCP_ZIP }, "compagnon-mcp.zip"), " (a README inside). Source: ",
           h("a", { href: "https://github.com/baronlanteigne/compagnon-e16/tree/main/app/mcp", target: "_blank", rel: "noopener" }, "app/mcp"), ".")));
     return dlg;
@@ -1995,6 +2027,7 @@ globalThis.E1 = (() => {
     $("devState").textContent = `E16 · page ${st.page + 1}${st.unsaved ? " · unsaved" : ""}`;
     if (S.follow && st.page < X.PAGES && (st.page !== S.page || first)) setPage(st.page);
     else renderTabs();
+    linkStatusSoon();
   }
 
   async function transfer(what, f) {
@@ -2026,7 +2059,7 @@ globalThis.E1 = (() => {
     if (dirty() && S.base && !confirm("Read the E16's scene? Changes not sent to it are lost.")) return;
     transfer("Read", () => readDevice(client, true)).then(() => setPill(sim ? "demo" : "live", liveText())).catch(() => {});
   };
-  $("sendBtn").onclick = () => transfer("Send", async () => {
+  const sendScene = (who = "") => transfer("Send", async () => {
     const fixed = X.sanitize(S.scene);
     if (fixed) { log(`${fixed} out-of-range fields fixed before sending`); renderAll(); }
     const blob = X.encode(S.scene);
@@ -2034,11 +2067,13 @@ globalThis.E1 = (() => {
     const err = await X.writeBlob(client, blob, progress);
     S.base = blob;
     updateDirty(); saveDraft(); notice(null);
-    if (err === X.ERR.OK) log(`sent “${S.scene.title}” — live and saved on the E16`, "ok");
-    else if (err === X.ERR.BUSY) log("sent — live; the E16 saves it in a moment (flash busy)", "ok");
-    else log("sent — live, but the E16 couldn't save it: it's lost when you leave Compagnon. Try Send again.", true);
+    const text = err === X.ERR.OK ? "live and saved on the E16" : err === X.ERR.BUSY ? "live; the E16 saves it in a moment (flash busy)"
+      : "live, but the E16 couldn't save it: it's lost when you leave Compagnon. Send again.";
+    log(`${who}sent “${S.scene.title}” — ${text}`, err === X.ERR.OK || err === X.ERR.BUSY ? "ok" : true);
     setPill(sim ? "demo" : "live", liveText());
-  }).catch(() => {});
+    return text;
+  });
+  $("sendBtn").onclick = () => sendScene().catch(() => {});
 
   const liveText = () => (sim ? "Demo (simulated E16)" : `Connected · ${input ? input.name : "?"}`);
 
@@ -2143,8 +2178,143 @@ globalThis.E1 = (() => {
     connect();
   }
 
+  /* ---- Agent link: app/mcp's server listens on ws://127.0.0.1:<port>;
+   * linked, its scene is this editor's. This page sends its scene (and
+   * the E16's, S.base) on every change and its status (E16 connection,
+   * page and knob shown); the agent sends its edits ({t:"scene"}) and
+   * asks for reads, sends and commands ({t:"req"}), done through this
+   * page's own connection to the E16. Protocol: app/mcp/link.mjs. ---- */
+  function linkUp() { return !!(link.ws && link.ws.readyState === 1); }
+  function linkSend(m) { if (linkUp()) link.ws.send(JSON.stringify(m)); }
+  function linkText() {
+    return { off: "off", waiting: "waiting for the MCP server (start an agent session that has it)",
+      linked: "linked", refused: "another editor tab is linked" }[link.state] || link.state;
+  }
+  function linkState(st) {
+    if (st === link.state) return;
+    link.state = st;
+    const b = $("mcpBtn");
+    b.textContent = st === "linked" ? "Agent ● linked" : "Agent (MCP)…";
+    b.classList.toggle("linked", st === "linked");
+    if ($("mcpDlg").open) { const l = $("mcpDlg").querySelector(".lstate"); if (l) { l.className = "lstate " + st; l.textContent = linkText(); } }
+  }
+  function linkSet(on) {
+    link.on = on;
+    ls.set("mcp.link", on ? "1" : null);
+    clearTimeout(link.timer);
+    if (link.ws) { const w = link.ws; link.ws = null; w.close(); }
+    if (link.state === "linked") log("agent link off");
+    linkState(on ? "waiting" : "off");
+    link.fails = 0;
+    if (on) linkOpen();
+  }
+  function linkOpen() {
+    clearTimeout(link.timer);
+    if (!link.on || link.ws) return;
+    let ws;
+    try { ws = new WebSocket(`ws://127.0.0.1:${link.port}`); }
+    catch (e) { linkState("can't link: " + e.message); return; }
+    link.ws = ws;
+    ws.onopen = () => {
+      if (link.ws !== ws) return;
+      link.fails = 0;
+      linkState("linked");
+      log("agent linked: it works on this scene now", "ok");
+      link.sent = link.sentBase = null;
+      link.status = "";
+      linkSend({ t: "hello", app: "compagnon-editor", fmt: X.FMT, proto: X.PROTO });
+      linkPush();
+      linkStatusSend();
+    };
+    ws.onmessage = (ev) => { if (link.ws === ws) linkMessage(ev.data); };
+    ws.onclose = (ev) => {
+      if (link.ws !== ws) return;
+      link.ws = null;
+      if (link.state === "linked") log("agent link closed (the agent session ended?)");
+      linkState(ev.code === 4001 ? "refused" : "waiting");
+      /* tries again: 2 s, 4 s, … up to 30 s (each failed try is a console error in Chrome) */
+      if (link.on) link.timer = setTimeout(linkOpen, ev.code === 4001 ? 10000 : Math.min(30000, 2000 * 2 ** link.fails++));
+    };
+  }
+  function linkPush() { /* this page's scene and base, when changed */
+    if (!linkUp()) return;
+    const blob = X.encode(S.scene), base = S.base;
+    if (link.sent && same(blob, link.sent) && (base === link.sentBase || (base && link.sentBase && same(base, link.sentBase)))) return;
+    link.sent = blob;
+    link.sentBase = base;
+    linkSend({ t: "scene", blob: b64e(blob), base: base ? b64e(base) : null });
+  }
+  function linkStatusObj() {
+    const live = !!(client && S.hello);
+    return {
+      connected: live, demo: !!sim, page: S.page + 1, knob: S.sel + 1, busy: S.busy,
+      ports: sim ? "simulated E16 (editor demo)" : input && output ? `${input.name} / ${output.name}` : null,
+      device: S.hello ? `${S.hello.name}, protocol ${S.hello.proto}, format ${S.hello.fmt}` : null,
+      e16State: S.dev || null,
+    };
+  }
+  function linkStatusSend() {
+    if (!linkUp()) return;
+    const st = linkStatusObj(), j = JSON.stringify(st);
+    if (j === link.status) return;
+    link.status = j;
+    linkSend({ t: "status", status: st });
+  }
+  function linkStatusSoon() {
+    if (!linkUp()) return;
+    clearTimeout(link.statusTimer);
+    link.statusTimer = setTimeout(linkStatusSend, 100);
+  }
+  async function linkMessage(data) {
+    let m;
+    try { m = JSON.parse(data); } catch { return; }
+    if (m.t === "scene") {
+      let blob;
+      try { blob = b64d(m.blob); } catch { return; }
+      if (blob.length !== X.BLOB_SIZE) return;
+      pushUndo("agent: " + (m.what || "edit"));
+      S.scene = X.decode(blob).scene;
+      link.sent = blob; /* the agent has it (if decoding fixed something, saveDraft sends the fix) */
+      renderAll(); saveDraft();
+      log(`agent: ${m.what || "edited the scene"}`);
+    } else if (m.t === "req") {
+      let res;
+      try { res = { ok: true, result: await linkOp(m.op, m.args || {}) }; }
+      catch (e) { res = { ok: false, error: e.message || String(e) }; }
+      linkPush(); /* the scene / base after it, before the answer */
+      linkStatusSend();
+      linkSend({ t: "res", id: m.id, ...res });
+    }
+  }
+  async function linkOp(op, a) {
+    if (op === "status") {
+      if (client && S.hello && !S.busy) await X.stateReq(client).catch(() => {});
+      link.status = "";
+      return linkStatusObj();
+    }
+    if (!client || !S.hello) throw new Error(sim ? "the editor's demo E16 isn't ready yet" :
+      "the editor isn't connected to the E16: plug it in and start Compagnon on it (the editor connects by itself)");
+    if (S.busy) throw new Error("the editor is busy reading or sending; try again in a moment");
+    if (op === "read") {
+      pushUndo("before the agent's read");
+      await transfer("Read", () => readDevice(client, true));
+      setPill(sim ? "demo" : "live", liveText());
+      log("agent: read the E16's scene");
+      return { read: S.scene.title };
+    }
+    if (op === "send") return { result: await sendScene("agent: ") };
+    if (op === "cmd") {
+      if (![X.CMD.PAGE, X.CMD.SAVE, X.CMD.PRESET_NAME].includes(a.cmd)) throw new Error("command not allowed: " + a.cmd);
+      const r = await client.request(a.cmd, Array.isArray(a.raw) ? a.raw.slice(0, 8) : [], { packed: false });
+      log(a.cmd === X.CMD.PAGE ? `agent: E16 to page ${a.raw[0] + 1}` : a.cmd === X.CMD.SAVE ? "agent: E16 saved" : `agent: preset ${a.raw[0] + 1} named`);
+      return { err: r.err };
+    }
+    throw new Error("unknown request " + op);
+  }
+
   async function start() {
     renderAll();
+    if (link.on) { linkState("waiting"); linkOpen(); }
     if (DEMO) { startDemo(); return; }
     if (!window.isSecureContext) {
       setPill("bad", "Needs a secure page");

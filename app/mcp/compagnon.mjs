@@ -358,6 +358,10 @@ export class Session {
     this.hello = null;
     this.state = null;     /* the E16's last STATE */
     this.undo = [];
+    this.link = null;      /* the editor, linked (link.mjs): its scene is this one, and it has the E16 */
+    this.linkBlob = null;  /* the scene as the editor last had it */
+    this.linkInfo = null;  /* () => the link's state, when the server listens */
+    this.lastWhat = "";
   }
 
   /* -- helpers -- */
@@ -370,18 +374,50 @@ export class Session {
     const before = this.X.encode(this.scene);
     try { f(); } catch (e) { this.scene = this.X.decode(before).scene; throw e; }
     if (!same(before, this.X.encode(this.scene))) {
+      this.lastWhat = what;
       this.undo.push({ blob: before, what });
       if (this.undo.length > 50) this.undo.shift();
     }
   }
   dirty() { return !this.base || !same(this.X.encode(this.scene), this.base); }
   status() {
+    const L = this.link, st = (L && L.status) || {};
+    const editor = L ? { linked: L.origin || true, page: st.page, knob: st.knob }
+      : this.linkInfo ? `not linked (${this.linkInfo()}): in the editor, Agent (MCP)… → Link this editor` : undefined;
     return {
-      connected: this.dev ? (this.dev.kind === "demo" ? "simulated E16" : `${this.dev.input} / ${this.dev.output}`) : false,
-      device: this.hello ? `${this.hello.name}, protocol ${this.hello.proto}, format ${this.hello.fmt}` : null,
-      e16State: this.state, scene: this.scene.title, source: this.source,
+      editor,
+      connected: L ? (st.connected ? `through the editor: ${st.ports}` : "the editor isn't connected to the E16")
+        : this.dev ? (this.dev.kind === "demo" ? "simulated E16" : `${this.dev.input} / ${this.dev.output}`) : false,
+      device: L ? st.device || null : this.hello ? `${this.hello.name}, protocol ${this.hello.proto}, format ${this.hello.fmt}` : null,
+      e16State: L ? st.e16State || null : this.state, scene: this.scene.title, source: this.source,
       unsent: this.base ? this.dirty() : "no E16 scene read yet", undoSteps: this.undo.length,
     };
+  }
+
+  /* -- the editor link (link.mjs) -- */
+  linked(link) {
+    if (this.client) this.disconnect(); /* the editor has the E16 */
+    this.link = link;
+    this.linkBlob = null;
+  }
+  editorScene(blob, base) { /* the editor's scene, on linking and on every change there */
+    const X = this.X;
+    if (blob.length !== X.BLOB_SIZE) throw new Error(`${blob.length} bytes, not ${X.BLOB_SIZE}`);
+    const first = !this.linkBlob;
+    this.linkBlob = blob;
+    if (!same(blob, X.encode(this.scene))) {
+      const { scene } = X.decode(blob);
+      this.edit(first ? "linked: the editor's scene" : "changed in the editor", () => { this.scene = scene; });
+    }
+    this.base = base && base.length === X.BLOB_SIZE ? base : null;
+    this.source = "the editor";
+  }
+  syncEditor() { /* after each tool: the agent's edit to the editor */
+    if (!this.link) return;
+    const blob = this.X.encode(this.scene);
+    if (this.linkBlob && same(blob, this.linkBlob)) return;
+    this.linkBlob = blob;
+    this.link.send({ t: "scene", blob: Buffer.from(blob).toString("base64"), what: this.lastWhat || "edit" });
   }
   need() {
     if (!this.client) throw new Error("not connected: call e16_connect first (demo: true for a simulated E16)");
@@ -397,6 +433,7 @@ export class Session {
   }
 
   async connect({ demo = false, input, output } = {}) {
+    if (this.link) throw new Error("the editor is linked and has the E16: scene_read, scene_send and e16_* go through it. To connect directly, turn the editor's link off (or close it).");
     this.disconnect();
     const X = this.X, onState = (st) => { this.state = st; };
     if (demo) {
@@ -460,6 +497,10 @@ export class Session {
   }
 
   async read({ adopt = true } = {}) {
+    if (this.link) { /* the editor reads, adopts, and sends its scene before answering */
+      await this.link.request("read");
+      return { read: this.scene.title, via: "the editor" };
+    }
     const X = this.X, blob = await X.readBlob(this.need());
     const { scene, fixed } = X.decode(blob);
     this.base = X.encode(scene);
@@ -471,6 +512,11 @@ export class Session {
   }
 
   async send() {
+    if (this.link) {
+      this.syncEditor();
+      const r = await this.link.request("send");
+      return { sent: this.scene.title, result: r.result, via: "the editor" };
+    }
     const X = this.X, client = this.need();
     const fixed = X.sanitize(this.scene);
     const blob = X.encode(this.scene);
@@ -485,6 +531,7 @@ export class Session {
 
   /* -- plain commands (proto.h): ACK'd, one at a time -- */
   async command(cmd, raw = []) {
+    if (this.link) return (await this.link.request("cmd", { cmd, raw })).err;
     const r = await this.need().request(cmd, raw, { packed: false });
     return r.err;
   }
@@ -496,7 +543,15 @@ export class Session {
     await this.command(this.X.CMD.PRESET_NAME, [slot - 1, ...[...n].map((ch) => ch.charCodeAt(0))]);
     return { slot, name: n || `P${slot}` };
   }
-  async refreshState() { await this.X.stateReq(this.need()); return this.state; }
+  async refreshState() {
+    if (this.link) {
+      const st = await this.link.request("status");
+      if (this.link) this.link.status = st;
+      return st.e16State;
+    }
+    await this.X.stateReq(this.need());
+    return this.state;
+  }
 
   /* -- files -- */
   open(file) {
@@ -533,6 +588,7 @@ export class Session {
     const u = this.undo.pop();
     if (!u) throw new Error("nothing to undo");
     this.scene = this.X.decode(u.blob).scene;
+    this.lastWhat = "undo: " + u.what;
     return { undone: u.what, left: this.undo.length };
   }
 }

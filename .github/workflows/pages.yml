@@ -19,7 +19,7 @@ jobs:
         run: |
           mkdir -p site mcp
           cp app/editor/compagnon-editor.html site/index.html
-          cp app/mcp/server.mjs app/mcp/compagnon.mjs app/mcp/package.json app/mcp/package-lock.json \
+          cp app/mcp/server.mjs app/mcp/compagnon.mjs app/mcp/link.mjs app/mcp/package.json app/mcp/package-lock.json \
              app/mcp/README.md app/editor/compagnon-editor.html LICENSE mcp/
           (cd mcp && zip -q -X ../site/compagnon-mcp.zip *)
       - uses: actions/configure-pages@v5
