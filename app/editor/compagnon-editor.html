@@ -223,7 +223,8 @@ globalThis.E1 = (() => {
   "use strict";
   const PAGES = 12, ENC = 16, CTLS = PAGES * ENC, LABEL = 10;
   const T_OFF = 0, T_CC7 = 1, T_CC14 = 2, T_COUNT = 3;
-  const PUSH_NONE = 0, PUSH_SWAP = 1, PUSH_ANCHOR = 2, PUSH_NEXT = 3, PUSH_COUNT = 4;
+  const PUSH_NONE = 0, PUSH_SWAP = 1, PUSH_ANCHOR = 2, PUSH_NEXT = 3, PUSH_CC_MOM = 4, PUSH_CC_TOG = 5, PUSH_COUNT = 6;
+  const pushIsCc = (p) => p === PUSH_CC_MOM || p === PUSH_CC_TOG; /* the push sends its own CC (pushCc, pushCh, pushPorts) */
   const DISP_127 = 0, DISP_CUSTOM = 4, DISP_COUNT = 7, ACC_ACC0 = 3, ACC_SCENE = 10, ACC_FINE2 = 11, ACC_FINE1 = 12, ACC_FINE3 = 13,
     ACC_STEPS = 14, STEPS_MAX = 16, ACC_COUNT = ACC_STEPS + STEPS_MAX - 1, STEP_TURN = 4; /* ACC_STEPS + n - 2: Steps, n states */
   const PORT_USB = 4, PORT_ALL = 7, DF_BIPOLAR = 1, UNIT_LEN = 3, VALUE_LEN = 12;
@@ -254,7 +255,7 @@ globalThis.E1 = (() => {
     "transfer incomplete", "scene data rejected", "busy", "file error"];
   const NAMES = {
     type: ["Off", "CC 7-bit", "CC 14-bit"],
-    push: ["None", "Swap Dest 1 / Dest 2", "Set to anchor", "Next state"],
+    push: ["None", "Swap Dest 1 / Dest 2", "Set to anchor", "Next state", "CC momentary", "CC toggle"],
     display: ["0–127", "0–100", "0–1000", "0–9999", "Custom…", "On / Off", "Raw"],
     accel: ["Div8", "Div4", "Div2", "Acc0", "Acc1", "Acc2", "Acc3", "LSp2", "LSp4", "LSp6", "Scene", "Fine2", "Fine1", "Fine3",
       ...Array.from({ length: STEPS_MAX - 1 }, (_, i) => `Steps ${i + 2}${i ? "" : " (on / off)"}`)],
@@ -412,7 +413,7 @@ globalThis.E1 = (() => {
       d0.type = T_CC7;
       d0.number = e + 1;
       s.ctls.push({ dest: [d0, blankDest()], label: "CC" + (e + 1), rgb: [0, 160, 255], push: PUSH_NONE,
-        accel: ACC_SCENE, flags: 0, label2: "", special: SP_NONE, abbr: "" });
+        accel: ACC_SCENE, flags: 0, label2: "", special: SP_NONE, abbr: "", pushCc: 0, pushCh: 0, pushPorts: 0 });
     }
     return s;
   }
@@ -475,7 +476,10 @@ globalThis.E1 = (() => {
       n += clamp8(k, "accel", 0, ACC_COUNT - 1, ACC_SCENE);
       n += clamp8(k, "flags", 0, CF_NO_RANDOM | CF_NO_SNAP, 0);
       n += clamp8(k, "special", 0, SP_COUNT - 1, SP_NONE);
-      if (k.special !== SP_NONE && (k.push === PUSH_SWAP || k.push === PUSH_NEXT)) { k.push = PUSH_NONE; n++; } /* one position */
+      n += clamp8(k, "pushCc", 0, 127, 0);
+      n += clamp8(k, "pushCh", 0, 16, 0);
+      n += clamp8(k, "pushPorts", 0, PORT_ALL, 0);
+      if (k.special !== SP_NONE && (k.push === PUSH_SWAP || k.push === PUSH_NEXT || pushIsCc(k.push))) { k.push = PUSH_NONE; n++; } /* one position; the push is the special's */
       for (let i = 0; i < 3; i++) n += clamp8(k.rgb, i, 0, 255, 0);
       for (const x of k.dest) {
         n += clamp8(x, "type", 0, T_COUNT - 1, T_OFF);
@@ -548,6 +552,9 @@ globalThis.E1 = (() => {
         put16(b, q + 16, x.dispHi);
         putLabel(b, q + 18, x.unit, UNIT_LEN);
       });
+      b[o + 21] = k.pushCc & 255; /* dest 1's reserved bytes (Dec 11) */
+      b[o + 22] = k.pushCh & 255;
+      b[o + 23] = k.pushPorts & 255;
       putLabel(b, o + 48, k.label);
       for (let i = 0; i < 3; i++) b[o + 58 + i] = k.rgb[i] & 255;
       b[o + 61] = k.push & 255;
@@ -607,7 +614,9 @@ globalThis.E1 = (() => {
       const l = v1 ? o + 28 : o + 48; /* label, rgb, push, accel, flags */
       s.ctls.push({ dest, label: getLabel(b, l), rgb: [b[l + 10], b[l + 11], b[l + 12]],
         push: b[l + 13], accel: b[l + 14], flags: v4 ? b[l + 15] : 0, label2: fmt >= 3 ? getLabel(b, o + 64) : "",
-        special: v4 ? b[o + 74] : SP_NONE, abbr: fmt >= 5 ? getLabel(b, o + 75, ABBR) : "" });
+        special: v4 ? b[o + 74] : SP_NONE, abbr: fmt >= 5 ? getLabel(b, o + 75, ABBR) : "",
+        /* the CC push: dest 1's reserved bytes, 0 before Dec 11 */
+        pushCc: v1 ? 0 : b[o + 21], pushCh: v1 ? 0 : b[o + 22], pushPorts: v1 ? 0 : b[o + 23] });
     }
     return { scene: s, fixed: sanitize(s) };
   }
@@ -958,7 +967,8 @@ globalThis.E1 = (() => {
         s.ctls.push({ dest: [dest(ta.length > 0 ? ta[0] : {}, where + " d1"), dest(ta.length > 1 ? ta[1] : {}, where + " d2")],
           label, rgb: oxRgb(get(en, "color", 0)), push: pa,
           accel: look(OX_ACCEL, mode, 10), flags: 0, label2: "", special: SP_NONE,
-          abbr: abbr !== label.slice(0, ABBR) ? abbr : "" }); /* stock's abbreviation, if it differs */
+          abbr: abbr !== label.slice(0, ABBR) ? abbr : "", /* stock's abbreviation, if it differs */
+          pushCc: 0, pushCh: 0, pushPorts: 0 });
       }
     }
     if (nav) notes.push(`${nav} Navigation pushes dropped (page picking is the Shift tap)`);
@@ -966,7 +976,7 @@ globalThis.E1 = (() => {
   }
 
   return {
-    PAGES, ENC, CTLS, LABEL, ABBR, T_OFF, T_CC7, T_CC14, PUSH_NONE, PUSH_SWAP, PUSH_ANCHOR, PUSH_NEXT, ACC_SCENE, ACC_FINE1, ACC_FINE2, ACC_FINE3, ACC_STEPS, STEPS_MAX, STEP_TURN,
+    PAGES, ENC, CTLS, LABEL, ABBR, T_OFF, T_CC7, T_CC14, PUSH_NONE, PUSH_SWAP, PUSH_ANCHOR, PUSH_NEXT, PUSH_CC_MOM, PUSH_CC_TOG, pushIsCc, ACC_SCENE, ACC_FINE1, ACC_FINE2, ACC_FINE3, ACC_STEPS, STEPS_MAX, STEP_TURN,
     CF_NO_RANDOM, CF_NO_SNAP, SP_NONE, SP_SNAP, SP_RAND, SSAVER_DEFAULT, SSAVER_MAX, RND_AMT_DEFAULT, RND_AMT_MAX,
     RND_GLIDE_MAX,
     DISP_CUSTOM, DF_BIPOLAR, UNIT_LEN, LED_DEFAULT, BG_DEFAULT, LOOPER_DEFAULTS, LOOP_LEN_MAX, STIME_MAX,
@@ -1290,7 +1300,8 @@ globalThis.E1 = (() => {
       const out = [k.flags & X.CF_NO_SNAP ? "snap" : "", k.flags & X.CF_NO_RANDOM ? "rnd" : ""].filter(Boolean);
       const tag = sp === X.SP_SNAP ? "snapshot knob" : sp === X.SP_RAND ? "random knob"
         : [k.accel >= X.ACC_STEPS ? `${k.accel - X.ACC_STEPS + 2} steps` : "",
-          k.push === X.PUSH_SWAP ? "push: swap" : k.push === X.PUSH_ANCHOR ? "push: anchor" : k.push === X.PUSH_NEXT ? "push: next" : "",
+          k.push === X.PUSH_SWAP ? "push: swap" : k.push === X.PUSH_ANCHOR ? "push: anchor" : k.push === X.PUSH_NEXT ? "push: next"
+            : X.pushIsCc(k.push) ? `push: CC ${k.pushCc}${k.push === X.PUSH_CC_TOG ? " toggle" : ""}` : "",
           out.length ? "not in " + out.join(" / ") : ""].filter(Boolean).join(" · ") || " ";
       const on = bulk ? S.multi.has(e) : e === S.sel;
       return h("button", { class: "cell" + (on ? " sel" : "") + (bulk && e === S.sel ? " focus" : ""), "data-e": e,
@@ -1453,13 +1464,14 @@ globalThis.E1 = (() => {
         "Rings show hue and saturation; below 75 % brightness a colour dims, black is off. Gradients and palettes: select 2+ knobs (Ctrl+A: the page)."),
       field("Special", sel(N.special.map((t, i) => [i, t]), k.special, (v) => { setSpecial(k, v); changed(); renderControl(); })),
       ...(k.special ? specialBox(k) : [
-        row(field("Push", sel(N.push.map((t, i) => [i, t]), k.push, (v) => { k.push = v; changed(); renderControl(); })),
+        row(field("Push", sel(N.push.map((t, i) => [i, t]), k.push, (v) => { setPush(k, v, S.page); changed(); renderControl(); })),
           field("Encoder mode", sel(accelOpts(true),
             k.accel, (v) => { k.accel = v; changed(); renderControl(); }))),
         k.accel >= X.ACC_STEPS || k.push === X.PUSH_NEXT ? h("div", { class: "hint" }, k.accel >= X.ACC_STEPS
           ? `Steps: ${k.accel - X.ACC_STEPS + 2} states spread over each dest's min–max; ${X.STEP_TURN} encoder steps a state; the ring lights the state's part. ` +
             "Display “On / Off” or Custom (e.g. 1–N, no decimals) shows the state. Push “Next state” steps through them (wraps)."
           : "Next state: without Steps, push toggles min ↔ max.") : null,
+        ...(X.pushIsCc(k.push) ? pushCcBox(k) : []),
         h("div", { class: "field" }, h("label", {}, "Takes part in"),
           chk(" Snapshots", !(k.flags & X.CF_NO_SNAP), (v) => { setIn(k, X.CF_NO_SNAP, v); changed(); }),
           chk(" Random", !(k.flags & X.CF_NO_RANDOM), (v) => { setIn(k, X.CF_NO_RANDOM, v); changed(); }),
@@ -1472,6 +1484,42 @@ globalThis.E1 = (() => {
 
   /* One Snapshot and one Random knob a page: setting one takes it off any
    * other knob of the page. Special knobs have one position: no Swap. */
+  /* A CC push needs a CC: from Push "None" etc., the page's lowest CC from
+   * 20 up that nothing on its channel uses yet. */
+  function setPush(k, v, page) {
+    if (X.pushIsCc(v) && !X.pushIsCc(k.push)) {
+      const pg = S.scene.pages[page], ch = k.pushCh || pg.channel, used = new Set();
+      for (let e = 0; e < X.ENC; e++) {
+        const o = S.scene.ctls[page * X.ENC + e];
+        if (o.special) continue;
+        for (const x of o.dest) if (x.type && (x.channel || pg.channel) === ch) { used.add(x.number); if (x.type === X.T_CC14) used.add(x.number2); }
+        if (o !== k && X.pushIsCc(o.push) && (o.pushCh || pg.channel) === ch) used.add(o.pushCc);
+      }
+      let cc = 20;
+      while (cc < 127 && (used.has(cc) || (S.scene.pcChannel === ch && cc >= 102 && cc <= 117))) cc++;
+      k.pushCc = cc;
+    }
+    k.push = v;
+  }
+
+  function pushCcBox(k) {
+    const pg = S.scene.pages[S.page];
+    const clash = h("div", { class: "hint warnline" });
+    const refresh = () => {
+      const bad = ctlChannelClash({ type: X.T_CC7, channel: k.pushCh, number: k.pushCc }, pg);
+      clash.textContent = bad ? `⚠ CC 102–117 on the control channel (${S.scene.pcChannel}) are looper / preset / snapshot commands.` : "";
+      clash.hidden = !bad;
+    };
+    const set = (key) => (v) => { k[key] = v; changed(); refresh(); };
+    refresh();
+    return [row(field("Push CC", num(k.pushCc, 0, 127, set("pushCc"))),
+        field("Channel", sel([[0, `Page's (${pg.channel})`], ...range(16).map((i) => [i + 1, String(i + 1)])], k.pushCh, set("pushCh"))),
+        field("Ports", sel(N.ports.map((t, i) => [i, i ? t : `Page's (${N.ports[pg.ports]})`]), k.pushPorts, set("pushPorts")))),
+      clash,
+      h("div", { class: "hint" }, k.push === X.PUSH_CC_MOM ? "Sends 127 at press, 0 at release. The E16 shows it for a moment."
+        : "Each press sends 127, then 0, in turn. The E16 shows it for a moment.")];
+  }
+
   function setSpecial(k, v) {
     if (v) {
       const p0 = S.page * X.ENC;
@@ -1479,7 +1527,7 @@ globalThis.E1 = (() => {
         const o = S.scene.ctls[p0 + e];
         if (o !== k && o.special === v) { o.special = X.SP_NONE; log(`P${S.page + 1} K${e + 1}: no longer the ${N.special[v].split(" ")[0]} knob`); }
       }
-      if (k.push === X.PUSH_SWAP) k.push = X.PUSH_NONE;
+      if (k.push === X.PUSH_SWAP || k.push === X.PUSH_NEXT || X.pushIsCc(k.push)) k.push = X.PUSH_NONE;
     }
     k.special = v;
   }
@@ -1762,7 +1810,7 @@ globalThis.E1 = (() => {
       h("div", { class: "hint" }, `Knobs ${sl.map((s) => s.e + 1).join(", ")}. Ctrl+click adds or drops one, Shift+click a run, Esc: back to one. Ctrl+Z undoes.`),
       field("Colour", h("div", { class: "colrow" }, col, sw)),
       schemeBox(sl),
-      row(field("Push", msel(N.push.map((t, i) => [i, t]), ks.map((k) => k.push), (v) => bulkApply("push", () => ks.forEach((k) => { if (!k.special || (v !== X.PUSH_SWAP && v !== X.PUSH_NEXT)) k.push = v; })))),
+      row(field("Push", msel(N.push.map((t, i) => [i, t]), ks.map((k) => k.push), (v) => bulkApply("push", () => ks.forEach((k) => { if (!k.special || (v !== X.PUSH_SWAP && v !== X.PUSH_NEXT && !X.pushIsCc(v))) setPush(k, v, S.page); })))),
         field("Encoder mode", msel(accelOpts(true),
           ks.map((k) => k.accel), (v) => bulkApply("encoder mode", () => ks.forEach((k) => { if (!k.special || v < X.ACC_STEPS) k.accel = v; }))))),
       h("div", { class: "field" }, h("label", {}, "Takes part in"),

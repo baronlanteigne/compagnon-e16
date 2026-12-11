@@ -206,6 +206,22 @@ uint32_t e1_ctl_push(e1_ctl_t *c, int enc)
     return 0;
 }
 
+int e1_ctl_push_cc(e1_ctl_t *c, int ctl, uint8_t msg[3])
+{
+    if (ctl < 0 || ctl >= E1_CONTROLS)
+        return -1;
+    const e1_control_t *k = &c->scene->ctl[ctl];
+    if (!E1_PUSH_IS_CC(k->push) || k->special != E1_SP_NONE)
+        return -1;
+    int on = 1;
+    if (k->push == E1_PUSH_CC_TOG)
+        on = (c->active[ctl] ^= 1u) & 1u;
+    msg[0] = (uint8_t)(0xB0u | e1_push_channel(c->scene, ctl));
+    msg[1] = k->push_cc & 127u;
+    msg[2] = on ? 127u : 0u;
+    return e1_push_ports(c->scene, ctl);
+}
+
 uint32_t e1_ctl_set_out(e1_ctl_t *c, int ctl, int d, uint16_t out)
 {
     if (ctl < 0 || ctl >= E1_CONTROLS || d >= E1_DESTS)

@@ -140,6 +140,9 @@ static void encode_ctl(const e1_control_t *k, uint8_t *p)
         p[i] = 0;
     encode_dest(&k->dest[0], p);
     encode_dest(&k->dest[1], p + E1_BLOB_DEST_SIZE);
+    p[21] = k->push_cc; /* dest 1's reserved bytes */
+    p[22] = E1_ROUTE_CH(k->push_route);
+    p[23] = E1_ROUTE_PORTS(k->push_route);
     put_bytes(p + 48, k->label, E1_LABEL_LEN);
     put_bytes(p + 58, k->rgb, 3);
     p[61] = k->push;
@@ -239,9 +242,16 @@ int e1_store_decode(const uint8_t *blob, uint32_t len, uint32_t fmt, e1_scene_t 
         s->page[pg].rnd_amt = v4 && p[12] ? p[12] : (uint8_t)E1_RND_AMT_DEFAULT;
         s->page[pg].rnd_glide = v4 ? p[13] : 0;
     }
+    int fixed = 0; /* the CC push's route, out of range: fixed here (it's packed) */
     for (int c = 0; c < E1_CONTROLS; c++) {
         e1_control_t *k = &s->ctl[c];
         p = blob + E1_BLOB_CTLS + c * strides[fmt - 1];
+        if (!v1) { /* dest 1's reserved bytes, 0 before Dec 11 */
+            uint8_t ch = p[22], pt = p[23];
+            fixed += (ch > 16) + (pt > E1_PORT_ALL);
+            k->push_cc = p[21];
+            k->push_route = E1_ROUTE(ch > 16 ? 0 : ch, pt > E1_PORT_ALL ? 0 : pt);
+        }
         if (v1) {
             decode_dest_v1(&k->dest[0], p);
             decode_dest_v1(&k->dest[1], p + 14);
@@ -264,7 +274,7 @@ int e1_store_decode(const uint8_t *blob, uint32_t len, uint32_t fmt, e1_scene_t 
             for (int d = 0; d < E1_DESTS; d++)
                 convert_dest(&k->dest[d]);
     }
-    return e1_scene_sanitize(s);
+    return e1_scene_sanitize(s) + fixed;
 }
 
 void e1_file_seal_as(uint8_t *file, const char *magic, uint16_t fmt, uint32_t seq, uint32_t len)

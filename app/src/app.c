@@ -762,6 +762,53 @@ static void touch(int enc)
     view.rmt_kind = E1_RMT_NONE; /* the hand's knob replaces a remote overlay */
 }
 
+/* ---- a CC push (E1_PUSH_CC_*): sent at press; a momentary's 0 at
+ * release, from the message held here (the page or scene may change while
+ * it's down). Not while Shift, a special knob or another view has the
+ * knobs. ---- */
+static uint8_t cc_held[E16_ENC_COUNT][3], cc_held_ports[E16_ENC_COUNT];
+
+static void push_cc_send(const uint8_t *m, uint8_t ports)
+{
+    for (int p = 0; p < E1_OUT_PORTS; p++)
+        if (ports >> p & 1u)
+            sx_queue(port_map[p], m, 3);
+    char *f = put_flash_text(flash_buf, "CC ", 3);
+    if (m[1] >= 100)
+        *f++ = (char)('0' + m[1] / 100);
+    if (m[1] >= 10)
+        *f++ = (char)('0' + m[1] / 10 % 10);
+    *f++ = (char)('0' + m[1] % 10);
+    put_flash_text(f, m[2] ? " on" : " off", 4);
+    flash(flash_buf);
+}
+
+static void push_cc_press(int e)
+{
+    if (e >= E1_ENCODERS || shift_down || view.view != E1_VIEW_CONTROL || view.sp_held >= 0)
+        return;
+    int c = ctl.page * E1_ENCODERS + e;
+    uint8_t m[3];
+    int ports = e1_ctl_push_cc(&ctl, c, m);
+    if (ports < 0)
+        return;
+    push_cc_send(m, (uint8_t)ports);
+    if (scene.ctl[c].push == E1_PUSH_CC_MOM) {
+        cc_held[e][0] = m[0];
+        cc_held[e][1] = m[1];
+        cc_held[e][2] = 0;
+        cc_held_ports[e] = (uint8_t)(ports | 0x80u); /* bit 7: held */
+    }
+}
+
+static void push_cc_release(int e)
+{
+    if (!(cc_held_ports[e] & 0x80u))
+        return;
+    push_cc_send(cc_held[e], cc_held_ports[e] & E1_PORT_ALL);
+    cc_held_ports[e] = 0;
+}
+
 static void tap(int e)
 {
     if (view.view == E1_VIEW_PRESETS) {
@@ -810,6 +857,8 @@ static void tap(int e)
         sp_used = 1;
         return;
     }
+    if (E1_PUSH_IS_CC(scene.ctl[c].push))
+        return; /* its press sent the CC; the looper records it by turning */
     if (e1_loop_tap(&loop, c, e1_ctl_shown_dest(&ctl, c))) {
         touch(e);
         return;
@@ -1056,6 +1105,7 @@ static void surface(uint32_t now)
             if (shift_down)
                 shift_used = 1;
             special_press(e);
+            push_cc_press(e);
         }
         if (steps) {
             if (down[e])
@@ -1075,6 +1125,8 @@ static void surface(uint32_t now)
                 e1_perf_touched(&perf, c, d);
             }
         }
+        if (!p && down[e])
+            push_cc_release(e);
         if (!p && down[e] && e == view.sp_held) {
             down[e] = 0;
             special_release(e, now);

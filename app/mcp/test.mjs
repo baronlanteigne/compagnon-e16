@@ -77,6 +77,22 @@ ok(c.conflicts.some((t) => t.includes("p3 k2") && t.includes("remote")), "contro
 ok(!c.conflicts.some((t) => t.includes("p4 k1 ")), "a dest with no ports sends nothing");
 ok(c.notes.some((t) => t.startsWith("p6:")), "14-bit host: 7-bit CCs 0-63 noted");
 
+/* CC push: its own message */
+S.edit("t", () => editControl(X, S.scene, S.ctl(7, 1), { push: "cc_toggle" }));
+const pk = S.scene.ctls[96];
+ok(pk.push === X.PUSH_CC_TOG && pk.pushCc === 20, "cc push: a free CC picked (20 up)");
+S.edit("t", () => editControl(X, S.scene, S.ctl(7, 2), { push: "cc_momentary" }));
+ok(S.scene.ctls[97].pushCc === 21, "cc push: the next one skips the used CC");
+S.edit("t", () => editControl(X, S.scene, S.ctl(7, 1), { pushCc: { cc: 3, channel: 7, ports: ["usb", "trs1"] } }));
+const pv = controlView(X, S.scene, S.ctl(7, 1));
+ok(pv.push === "cc_toggle" && pv.pushCc.cc === 3 && pv.pushCc.channel === 7 && pv.pushCc.ports.includes("trs1"), "cc push: view");
+ok(controlView(X, S.scene, S.ctl(7, 3)).pushCc === undefined, "no pushCc unless the push sends one");
+const rt = X.decode(X.encode(S.scene)).scene.ctls[96];
+ok(rt.pushCc === 3 && rt.pushCh === 7 && rt.pushPorts === 5 && rt.push === X.PUSH_CC_TOG, "cc push: through the codec");
+ok(check(X, S.scene).conflicts.some((t) => t.startsWith("ch7 CC3:") && t.includes("p7 k1") && t.includes("(push)") && t.includes("p7 k3")),
+  "cc push: clash with a dest on its CC");
+await throws(() => S.edit("bad", () => editControl(X, S.scene, S.ctl(1, 3), { push: "cc_momentary" })), /push CC/, "cc push: not on a special knob");
+
 /* diff, send */
 ok(diff(X, X.decode(S.base).scene, S.scene).some((t) => t.startsWith("p1.k1.label: CC1 -> pos")), "diff names the change");
 await throws(() => S.send(), /isn't linked/, "send needs the editor");
@@ -248,6 +264,10 @@ ok((await call("scene_set", { settings: { accel: "steps5" } })).error, "server: 
 const sk = await call("controls_set", { items: [{ page: 1, knob: 3, accel: "steps5", push: "next" }] });
 const sk3 = await call("scene_get", { page: 1, knob: 3 });
 ok(!sk.error && sk3.accel === "steps5" && sk3.push === "next", "server: knob steps5, push next");
+const pc = await call("controls_set", { items: [{ page: 1, knob: 5, push: "cc_momentary", pushCc: { cc: 64, channel: 10, ports: ["usb"] } }] });
+const pc5 = await call("scene_get", { page: 1, knob: 5 });
+ok(!pc.error && pc5.push === "cc_momentary" && pc5.pushCc.cc === 64 && pc5.pushCc.channel === 10, "server: cc push");
+await until(() => E4.scene.ctls[4].push === X.PUSH_CC_MOM && E4.scene.ctls[4].pushCc === 64 && E4.scene.ctls[4].pushCh === 10, "server: cc push in the editor");
 await until(() => E4.scene.ctls[2].accel === X.ACC_STEPS + 3, "server: steps5 in the editor");
 E4.scene.ctls[3].label = "byuser";
 E4.push();

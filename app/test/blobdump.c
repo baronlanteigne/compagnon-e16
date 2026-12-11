@@ -137,6 +137,12 @@ static int dump(const char *dir)
     p6.ctl[191].flags = E1_CF_NO_RANDOM;
     memcpy(p6.ctl[0].abbr, "cut", 3);                   /* short labels (format 5) */
     memcpy(p6.ctl[1].abbr, "ABCDE", 5);
+    p6.ctl[4].push = E1_PUSH_CC_TOG;                    /* CC pushes (dest 1's reserved bytes) */
+    p6.ctl[4].push_cc = 64;
+    p6.ctl[4].push_route = E1_ROUTE(10, E1_PORT_TRS1 | E1_PORT_USB);
+    p6.ctl[5].push = E1_PUSH_CC_MOM;
+    p6.ctl[5].push_cc = 127;
+    p6.ctl[5].push_route = E1_ROUTE(16, 0);
     if (e1_scene_sanitize(&p6)) {
         fprintf(stderr, "blobdump: phase 6 scene not clean\n");
         bad = 1;
@@ -164,7 +170,7 @@ static int dump(const char *dir)
     k[5 * E1_BLOB_CTL_SIZE + 8] = 0xFF;                 /* ctl 5 dest 1 max 0xFFxx */
     k[5 * E1_BLOB_CTL_SIZE + 9] = 0xFF;
     k[6 * E1_BLOB_CTL_SIZE + E1_BLOB_DEST_SIZE + 5] = 9; /* ctl 6 dest 2 display */
-    k[7 * E1_BLOB_CTL_SIZE + 61] = 5;                   /* ctl 7 push */
+    k[7 * E1_BLOB_CTL_SIZE + 61] = E1_PUSH_COUNT;       /* ctl 7 push */
     k[8 * E1_BLOB_CTL_SIZE + 62] = E1_ACC_COUNT;        /* ctl 8 accel */
     k[9 * E1_BLOB_CTL_SIZE + 1] = 99;                   /* ctl 9 channel */
     k[10 * E1_BLOB_CTL_SIZE + 3] = 200;                 /* ctl 10 CC number */
@@ -183,6 +189,11 @@ static int dump(const char *dir)
     k[16 * E1_BLOB_CTL_SIZE + 75] = 'a';                /* ctl 16 short label: "a", NUL, junk */
     k[16 * E1_BLOB_CTL_SIZE + 77] = 'z';
     k[17 * E1_BLOB_CTL_SIZE + 76] = 0x01;               /* ctl 17 short label: a control char */
+    k[18 * E1_BLOB_CTL_SIZE + 21] = 200;                /* ctl 18 CC push: CC, channel, ports */
+    k[18 * E1_BLOB_CTL_SIZE + 22] = 40;
+    k[18 * E1_BLOB_CTL_SIZE + 23] = 9;
+    k[19 * E1_BLOB_CTL_SIZE + 74] = E1_SP_SNAP;         /* ctl 19: special + CC push -> push none */
+    k[19 * E1_BLOB_CTL_SIZE + 61] = E1_PUSH_CC_MOM;
     bad |= put(dir, "messy.blob", blob, sizeof blob);
     if (e1_store_decode(blob, sizeof blob, E1_FMT_VERSION, &scene) <= 0) {
         fprintf(stderr, "blobdump: messy blob decoded clean?\n");

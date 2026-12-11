@@ -32,7 +32,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 ## Build
 
 - Host tests: `pwsh app/test/run_tests.ps1`
-- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~49 KB, code limit ~88 KB; data + bss 63520 of 65280 B CCM, 1760 B left) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
+- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~50 KB, code limit ~88 KB; data + bss 63992 of 65280 B CCM, 1288 B left) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
 - Renamed from e16ctl (Dec 8): once, in Disk mode, rename the folder `/apps/e16ctl` to `/apps/compagnon` (scenes, presets, A / B, preset names) and delete `/apps/e16ctl.e16app`. Otherwise Compagnon starts on the built-in scene; nothing is lost, the old folder stays.
 
 ## Gestures
@@ -41,6 +41,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 | --- | --- |
 | turn | control on current page |
 | tap knob | push action (swap Dest 1/2, anchor, or Next state: a Steps knob's next, wrapping; else min ↔ max), on release |
+| press knob | **CC momentary** / **CC toggle** push: the push's own CC (own channel + ports; stored in Dest 1's 3 reserved blob bytes, packed `push_route` in RAM), 127 at press and 0 at release / 127 and 0 in turn, at press; OLED flashes `CC n on/off`; not with Shift, a special knob held or another view; the looper doesn't take its tap (turn to record it); toggle state in `active[]` (unused: Swap only) |
 | tap Shift | pages view: knobs 1–12 = page, 16 = back |
 | Shift held + knobs | Hold menu (looper, below) |
 | pages view: tap 13 Capt / 14 Play | capture / play toggle, back to the controls |

@@ -55,7 +55,7 @@
 typedef struct {
     e1_scene_t *scene;
     uint8_t page;                     /* 0..E1_PAGES-1 */
-    uint8_t active[E1_CONTROLS];      /* SWAP controls: the active dest, 0/1 */
+    uint8_t active[E1_CONTROLS];      /* SWAP controls: the active dest, 0/1; CC_TOG: on */
     uint16_t pos[E1_SLOTS];
     uint16_t known[E1_SLOTS];
     uint16_t link_next[E1_SLOTS];     /* ring of slots sharing a destination; self if none */
@@ -80,6 +80,11 @@ uint32_t e1_ctl_turn(e1_ctl_t *c, int enc, int steps, uint32_t now_ms);
 /* Encoder enc pushed (a tap): SWAP flips the active dest; ANCHOR sets the
  * position to the anchor and sends it. */
 uint32_t e1_ctl_push(e1_ctl_t *c, int enc);
+/* A CC push (E1_PUSH_CC_*) pressed, control ctl: fills msg (Bn cc v; a
+ * toggle flips its state, kept in active[]) and returns the ports to send
+ * it on; -1 if ctl's push isn't a CC. A momentary's release (v 0) is the
+ * caller's: it holds the message, so a page or scene change can't lose it. */
+int e1_ctl_push_cc(e1_ctl_t *c, int ctl, uint8_t msg[3]);
 /* Sets a control's slot to an output value as if turned there (SysEx,
  * tests). d = -1: the active / shared destination. */
 uint32_t e1_ctl_set_out(e1_ctl_t *c, int ctl, int d, uint16_t out);

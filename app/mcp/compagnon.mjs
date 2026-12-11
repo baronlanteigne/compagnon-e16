@@ -29,7 +29,7 @@ export function loadE1(file = EDITOR) {
 /* ---- names <-> numbers ---- */
 
 const TYPES = ["off", "cc7", "cc14"];
-const PUSHES = ["none", "swap", "anchor", "next"];
+const PUSHES = ["none", "swap", "anchor", "next", "cc_momentary", "cc_toggle"];
 const SPECIALS = ["none", "snapshot", "random"];
 const DISPLAYS = ["0-127", "0-100", "0-1000", "0-9999", "custom", "onoff", "raw"];
 const ACCELS = ["div8", "div4", "div2", "acc0", "acc1", "acc2", "acc3", "lsp2", "lsp4", "lsp6", "scene", "fine2", "fine1", "fine3",
@@ -103,6 +103,8 @@ export function controlView(X, s, c) {
     v.random = !(k.flags & X.CF_NO_RANDOM);
     v.snapshot = !(k.flags & X.CF_NO_SNAP);
   }
+  if (X.pushIsCc(k.push))
+    v.pushCc = { cc: k.pushCc, channel: k.pushCh || "page", ports: k.pushPorts ? portsOut(k.pushPorts) : "page" };
   v.dest1 = destView(X, k.dest[0]);
   v.dest2 = destView(X, k.dest[1]);
   return v;
@@ -197,6 +199,21 @@ function editDest(X, x, f, e, what) {
     throw new Error(`${what}: a 14-bit CC needs two different CCs (cc ${x.number}, cc2 ${x.number2})`);
 }
 
+/* A new CC push's CC (as the editor picks it): the page's lowest from 20
+ * up that nothing on the push's channel uses (nor the remote's 102-117). */
+function freeCc(X, s, c) {
+  const p = Math.floor(c / X.ENC), pg = s.pages[p], k = s.ctls[c], ch = k.pushCh || pg.channel, used = new Set();
+  for (let e = 0; e < X.ENC; e++) {
+    const o = s.ctls[p * X.ENC + e];
+    if (o.special) continue;
+    for (const x of o.dest) if (x.type && (x.channel || pg.channel) === ch) { used.add(x.number); if (x.type === X.T_CC14) used.add(x.number2); }
+    if (o !== k && X.pushIsCc(o.push) && (o.pushCh || pg.channel) === ch) used.add(o.pushCc);
+  }
+  let cc = 20;
+  while (cc < 127 && (used.has(cc) || (s.pcChannel === ch && cc >= 102 && cc <= 117))) cc++;
+  return cc;
+}
+
 export function editControl(X, s, c, f) {
   const k = s.ctls[c], e = c % X.ENC, what = `p${Math.floor(c / X.ENC) + 1} k${e + 1}`;
   if (f.label !== undefined) k.label = ascii(f.label, X.LABEL, what + ".label");
@@ -204,10 +221,20 @@ export function editControl(X, s, c, f) {
   if (f.label2 !== undefined) k.label2 = ascii(f.label2, X.LABEL, what + ".label2");
   if (f.colour !== undefined) k.rgb = rgbIn(f.colour);
   if (f.special !== undefined) k.special = enumIn(SPECIALS, f.special, what + ".special");
-  if (f.push !== undefined) k.push = enumIn(PUSHES, f.push, what + ".push");
-  if (k.special !== X.SP_NONE && (k.push === X.PUSH_SWAP || k.push === X.PUSH_NEXT)) {
-    if (f.push !== undefined) throw new Error(`${what}: a special knob can't ${k.push === X.PUSH_SWAP ? "swap dests" : "step"}`);
+  if (f.push !== undefined) {
+    const v = enumIn(PUSHES, f.push, what + ".push");
+    if (X.pushIsCc(v) && !X.pushIsCc(k.push) && !(f.pushCc && f.pushCc.cc !== undefined)) k.pushCc = freeCc(X, s, c);
+    k.push = v;
+  }
+  if (k.special !== X.SP_NONE && (k.push === X.PUSH_SWAP || k.push === X.PUSH_NEXT || X.pushIsCc(k.push))) {
+    if (f.push !== undefined) throw new Error(`${what}: a special knob can't ${k.push === X.PUSH_SWAP ? "swap dests" : k.push === X.PUSH_NEXT ? "step" : "send a push CC"}`);
     k.push = X.PUSH_NONE;
+  }
+  if (f.pushCc) {
+    const q = f.pushCc;
+    if (q.cc !== undefined) k.pushCc = int(q.cc, 0, 127, what + ".pushCc.cc");
+    if (q.channel !== undefined) k.pushCh = q.channel === "page" ? 0 : int(q.channel, 1, 16, what + ".pushCc.channel");
+    if (q.ports !== undefined) k.pushPorts = portsIn(q.ports, what + ".pushCc.ports");
   }
   if (f.accel !== undefined) k.accel = enumIn(ACCELS, f.accel, what + ".accel");
   if (k.special !== X.SP_NONE && k.accel >= X.ACC_STEPS) {
@@ -285,6 +312,16 @@ export function check(X, s, { fourteen = false } = {}) {
           conflicts.push(`${who}: CC ${bad.join("/")} on the control channel (${ch}): the E16 reads it as a remote command (CC 0 bank, 102-117), so feedback to this knob is lost`);
       }
     });
+  }
+  for (let c = 0; c < X.CTLS; c++) { /* CC pushes: their own message */
+    const k = s.ctls[c], p = Math.floor(c / X.ENC), pg = s.pages[p], ports = k.pushPorts || pg.ports;
+    if (k.special !== X.SP_NONE || !X.pushIsCc(k.push) || !ports) continue;
+    const ch = k.pushCh || pg.channel, cc = k.pushCc, key = `${ch}:${cc}`;
+    const who = `p${p + 1} k${(c % X.ENC) + 1}` + (k.label.trim() ? ` "${k.label}"` : "") + " (push)";
+    if (!uses.has(key)) uses.set(key, []);
+    uses.get(key).push({ who, id: `push:${c}`, role: "push", ch, cc, ports });
+    if (s.pcChannel && ch === s.pcChannel && (cc === 0 || (cc >= 102 && cc <= 117)))
+      conflicts.push(`${who}: CC ${cc} on the control channel (${ch}): the E16 reads it as a remote command (CC 0 bank, 102-117)`);
   }
   for (const list of uses.values()) {
     if (list.length < 2) continue;

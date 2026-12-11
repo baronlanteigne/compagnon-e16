@@ -175,6 +175,47 @@ static void test_accel(void)
 /* Steps: equal zones, states on min..max, E1_STEP_TURN steps a state,
  * stops at the ends, push Next wraps, in-between positions send their
  * state's value once; Next without steps toggles min / max. */
+static void test_push_cc(void)
+{
+    setup();
+    uint8_t m[3];
+    const uint8_t pch = (uint8_t)(scene.page[0].channel - 1), pports = scene.page[0].ports;
+    CHECK(e1_ctl_push_cc(&ctl, 0, m) == -1); /* push: none */
+    scene.ctl[0].push = E1_PUSH_CC_MOM;
+    scene.ctl[0].push_cc = 64;
+    uint16_t p0 = ctl.pos[0];
+    CHECK(e1_ctl_push_cc(&ctl, 0, m) == pports && m[0] == (0xB0 | pch) && m[1] == 64 && m[2] == 127);
+    CHECK(e1_ctl_push_cc(&ctl, 0, m) == pports && m[2] == 127); /* momentary: every press is "on" */
+    CHECK(e1_ctl_push(&ctl, 0) == 0 && ctl.pos[0] == p0);  /* the tap moves nothing */
+    scene.ctl[0].push = E1_PUSH_CC_TOG;
+    scene.ctl[0].push_route = E1_ROUTE(10, E1_PORT_TRS1 | E1_PORT_USB);
+    CHECK(e1_ctl_push_cc(&ctl, 0, m) == 5 && m[0] == 0xB9 && m[1] == 64 && m[2] == 127);
+    CHECK(e1_ctl_push_cc(&ctl, 0, m) == 5 && m[2] == 0);
+    CHECK(e1_ctl_push_cc(&ctl, 0, m) == 5 && m[2] == 127);
+    CHECK(e1_ctl_shown_dest(&ctl, 0) == 0); /* the toggle's state isn't a swap */
+    CHECK(e1_ctl_push_cc(&ctl, -1, m) == -1 && e1_ctl_push_cc(&ctl, E1_CONTROLS, m) == -1);
+
+    scene.ctl[1].push = E1_PUSH_CC_MOM; /* not on a special knob */
+    scene.ctl[1].special = E1_SP_RAND;
+    scene.ctl[2].push_route = (uint8_t)(20 | 3 << 5); /* channel 20: the page's */
+    scene.ctl[3].push_cc = 200;
+    CHECK(e1_scene_sanitize(&scene) == 3);
+    CHECK(scene.ctl[1].push == E1_PUSH_NONE && e1_ctl_push_cc(&ctl, 1, m) == -1);
+    CHECK(scene.ctl[2].push_route == E1_ROUTE(0, 3) && scene.ctl[3].push_cc == 0);
+
+    static uint8_t blob[E1_BLOB_SIZE];
+    static e1_scene_t back;
+    e1_store_encode(&scene, blob);
+    const uint8_t *k0 = blob + E1_BLOB_CTLS; /* dest 1's reserved bytes */
+    CHECK(k0[21] == 64 && k0[22] == 10 && k0[23] == 5 && k0[61] == E1_PUSH_CC_TOG);
+    CHECK(e1_store_decode(blob, sizeof blob, E1_FMT_VERSION, &back) == 0 &&
+          back.ctl[0].push_cc == 64 && back.ctl[0].push_route == E1_ROUTE(10, 5));
+    blob[E1_BLOB_CTLS + 22] = 40;
+    blob[E1_BLOB_CTLS + 23] = 9;
+    CHECK(e1_store_decode(blob, sizeof blob, E1_FMT_VERSION, &back) == 2 && back.ctl[0].push_route == 0 &&
+          back.ctl[0].push_cc == 64);
+}
+
 static void test_steps(void)
 {
     int ok = 1;
@@ -771,6 +812,10 @@ static void varied_scene(e1_scene_t *s)
             k->special = (uint8_t)(1 + (c / 7) % 2);
         else if (c % 11 == 5)
             k->push = E1_PUSH_NEXT;
+        else if (c % 13 == 6)
+            k->push = (uint8_t)(E1_PUSH_CC_MOM + (c / 13) % 2);
+        k->push_cc = (uint8_t)((c * 3) % 128);
+        k->push_route = E1_ROUTE(c % 17, (c / 3) % 8);
         k->rgb[0] = (uint8_t)c;
         k->rgb[1] = (uint8_t)(255 - c);
         k->rgb[2] = (uint8_t)(c * 7);
@@ -2033,6 +2078,7 @@ int main(void)
     test_accel();
     test_fine();
     test_steps();
+    test_push_cc();
     test_turn_cc7();
     test_cc14_order();
     test_dual_and_swap();

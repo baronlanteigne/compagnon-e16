@@ -84,6 +84,8 @@ p6.ctls[3].flags = X.CF_NO_RANDOM | X.CF_NO_SNAP;
 p6.ctls[191].flags = X.CF_NO_RANDOM;
 p6.ctls[0].abbr = "cut";
 p6.ctls[1].abbr = "ABCDE";
+Object.assign(p6.ctls[4], { push: X.PUSH_CC_TOG, pushCc: 64, pushCh: 10, pushPorts: 5 });
+Object.assign(p6.ctls[5], { push: X.PUSH_CC_MOM, pushCc: 127, pushCh: 16, pushPorts: 0 });
 check(X.sanitize(p6) === 0, "phase 6 scene clean");
 const p6b = rd("phase6.blob");
 same(X.encode(p6), p6b, "phase 6 fields == C's");
@@ -133,6 +135,9 @@ check(beep.ctls[0].label === "cutoff" && beep.ctls[0].abbr === "cut" && beep.ctl
 
 const messy = X.decode(rd("messy.blob"));
 check(messy.fixed > 0, "messy blob gets fixed");
+const m18 = messy.scene.ctls[18], m19 = messy.scene.ctls[19];
+check(m18.pushCc === 0 && m18.pushCh === 0 && m18.pushPorts === 0 && m19.push === X.PUSH_NONE && messy.scene.ctls[7].push === X.PUSH_NONE,
+  "messy CC push fields fixed");
 same(X.encode(messy.scene), rd("messy.fixed.blob"), "sanitize == C's");
 
 const uf = rd("uroboros.e16scene");

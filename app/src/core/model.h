@@ -33,8 +33,16 @@ enum { E1_T_OFF, E1_T_CC7, E1_T_CC14, E1_T_COUNT };
 /* Push actions. SWAP: push flips Dest 1 / Dest 2, each keeps its own
  * position. Otherwise both destinations follow the one knob position.
  * NEXT: the next state of a Steps knob (wraps to the first); on a knob
- * without steps, min <-> max. */
-enum { E1_PUSH_NONE, E1_PUSH_SWAP, E1_PUSH_ANCHOR, E1_PUSH_NEXT, E1_PUSH_COUNT };
+ * without steps, min <-> max. CC_MOM / CC_TOG: the push sends a CC of its
+ * own (push_cc on push_route's channel and ports), at press: momentary 127
+ * while held, 0 at release; toggle 127 and 0 in turn. Not on special knobs. */
+enum { E1_PUSH_NONE, E1_PUSH_SWAP, E1_PUSH_ANCHOR, E1_PUSH_NEXT, E1_PUSH_CC_MOM, E1_PUSH_CC_TOG, E1_PUSH_COUNT };
+#define E1_PUSH_IS_CC(p) ((p) == E1_PUSH_CC_MOM || (p) == E1_PUSH_CC_TOG)
+/* push_route: channel (0 = the page's, 1-16) in bits 0-4, ports (E1_PORT_*
+ * mask, 0 = the page's) in bits 5-7. */
+#define E1_ROUTE(ch, ports) ((uint8_t)((ch) | (ports) << 5))
+#define E1_ROUTE_CH(r) ((uint8_t)((r) & 31u))
+#define E1_ROUTE_PORTS(r) ((uint8_t)((r) >> 5))
 
 /* Value display. 127 / 100 / 1000 / 9999 scale the position; CUSTOM shows
  * disp_lo..disp_hi with disp_dec decimals and the unit; RAW is the output
@@ -116,6 +124,8 @@ typedef struct {
     char label2[E1_LABEL_LEN]; /* shown while a SWAP control is on Dest 2; empty = label */
     uint8_t special;  /* E1_SP_* */
     char abbr[E1_ABBR_LEN];    /* the OLED grid's label (format 5); empty = label's first characters */
+    uint8_t push_cc;  /* E1_PUSH_CC_*: the CC */
+    uint8_t push_route;        /* ... its channel and ports: E1_ROUTE() */
 } e1_control_t;
 
 typedef struct {
@@ -153,6 +163,9 @@ typedef struct {
 /* The resolved channel (0-15) and ports of a destination. */
 uint8_t e1_dest_channel(const e1_scene_t *s, int c, int d);
 uint8_t e1_dest_ports(const e1_scene_t *s, int c, int d);
+/* A CC push's resolved channel (0-15) and ports. */
+uint8_t e1_push_channel(const e1_scene_t *s, int c);
+uint8_t e1_push_ports(const e1_scene_t *s, int c);
 /* The control's encoder mode with SCENE resolved. */
 uint8_t e1_ctl_accel(const e1_scene_t *s, int c);
 

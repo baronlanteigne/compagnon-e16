@@ -21,6 +21,8 @@
  *           +0   dest 1, 24 B: type, channel, ports, number, number2,
  *                display, min u16, max u16, anchor u16, dflags, disp_dec,
  *                disp_lo i16, disp_hi i16, unit[3], reserved[3]
+ *                (dest 1's reserved[3]: the CC push's CC, channel (0 =
+ *                the page's), ports (0 = the page's); Dec 11, 0 before)
  *           +24  dest 2, the same
  *           +48  label[10]   +58 rgb[3]   +61 push   +62 accel   +63 flags
  *           +64  label2[10]  +74 special (format 4)  +75 abbr[5] (format 5)

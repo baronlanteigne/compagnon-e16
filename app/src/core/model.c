@@ -24,6 +24,24 @@ uint8_t e1_dest_ports(const e1_scene_t *s, int c, int d)
     return (uint8_t)(p & E1_PORT_ALL);
 }
 
+uint8_t e1_push_channel(const e1_scene_t *s, int c)
+{
+    uint8_t ch = E1_ROUTE_CH(s->ctl[c].push_route);
+    if (ch == 0)
+        ch = s->page[c / E1_ENCODERS].channel;
+    if (ch < 1 || ch > 16)
+        ch = 1;
+    return (uint8_t)(ch - 1);
+}
+
+uint8_t e1_push_ports(const e1_scene_t *s, int c)
+{
+    uint8_t p = E1_ROUTE_PORTS(s->ctl[c].push_route);
+    if (p == 0)
+        p = s->page[c / E1_ENCODERS].ports;
+    return (uint8_t)(p & E1_PORT_ALL);
+}
+
 uint8_t e1_ctl_accel(const e1_scene_t *s, int c)
 {
     uint8_t a = s->ctl[c].accel;
@@ -280,8 +298,14 @@ int e1_scene_sanitize(e1_scene_t *s)
         n += clamp8(&k->accel, 0, E1_ACC_COUNT - 1, E1_ACC_SCENE);
         n += clamp8(&k->flags, 0, E1_CF_NO_RANDOM | E1_CF_NO_SNAP, 0);
         n += clamp8(&k->special, 0, E1_SP_COUNT - 1, E1_SP_NONE);
-        if (k->special != E1_SP_NONE && (k->push == E1_PUSH_SWAP || k->push == E1_PUSH_NEXT)) {
-            /* one position: the morph or amount */
+        n += clamp8(&k->push_cc, 0, 127, 0);
+        if (E1_ROUTE_CH(k->push_route) > 16) {
+            k->push_route = E1_ROUTE(0, E1_ROUTE_PORTS(k->push_route));
+            n++;
+        }
+        if (k->special != E1_SP_NONE &&
+            (k->push == E1_PUSH_SWAP || k->push == E1_PUSH_NEXT || E1_PUSH_IS_CC(k->push))) {
+            /* one position: the morph or amount; the push is the special's */
             k->push = E1_PUSH_NONE;
             n++;
         }
