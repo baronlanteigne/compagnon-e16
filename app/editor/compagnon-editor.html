@@ -743,7 +743,8 @@ globalThis.E1 = (() => {
       if (!m) return;
       if (m.cmd === CMD.STATE) {
         const d = m.data;
-        if (d.length >= 6) onState({ scene: d[0], page: d[1], preset: d[2], capture: d[3], playing: d[4], unsaved: d[5] });
+        if (d.length >= 6) onState({ scene: d[0], page: d[1], preset: d[2], capture: d[3], playing: d[4], unsaved: d[5],
+          edits: d.length >= 7 ? d[6] : undefined }); // edits: counts changes made on the E16 (Dec 11)
         return;
       }
       if (pending && pending.match(m)) {
@@ -844,10 +845,10 @@ globalThis.E1 = (() => {
 
   /* A simulated E16 running Compagnon: editor.c's rules, for ?demo and tests. */
   function simDevice(scene) {
-    let live = encode(scene), buf = new Uint8Array(BLOB_SIZE), state = "stale", unsaved = 0, page = 0;
+    let live = encode(scene), buf = new Uint8Array(BLOB_SIZE), state = "stale", unsaved = 0, page = 0, edits = 0;
     const staged = new Uint8Array(CHUNKS);
     const ack = (cmd, err) => sysex(CMD.ACK, [cmd, err], false);
-    const stateMsg = () => sysex(CMD.STATE, [0, page, 0x7F, 0, 0, unsaved], false);
+    const stateMsg = () => sysex(CMD.STATE, [0, page, 0x7F, 0, 0, unsaved, edits], false);
     function receive(bytes) {
       const m = parse(bytes);
       if (!m) return [];
@@ -890,7 +891,11 @@ globalThis.E1 = (() => {
       }
       return [ack(cmd, [CMD.SCENE, CMD.LABEL, CMD.COLOUR, CMD.PRESET_NAME].includes(cmd) ? ERR.OK : ERR.NOT_YET)];
     }
-    return { receive, blob: () => live.slice(), setPage(p) { page = p; return stateMsg(); } };
+    return {
+      receive, blob: () => live.slice(), setPage(p) { page = p; return stateMsg(); },
+      /* the E16's Edit menu: fn changes the scene; saved on leaving */
+      editOnDevice(fn) { const s = decode(live).scene; fn(s); live = encode(s); state = "stale"; edits = (edits + 1) & 127; return stateMsg(); },
+    };
   }
 
   /* ---- .oxie16 import: tools/oxie16_to_c.py, line for line ---- */
@@ -2036,12 +2041,24 @@ globalThis.E1 = (() => {
   let access = null, input = null, output = null, client = null, sim = null;
 
   function onState(st) {
-    const first = !S.dev;
+    const first = !S.dev, was = S.dev;
     S.dev = st;
+    if (!first && st.edits !== undefined && was.edits !== undefined && st.edits !== was.edits) deviceEdited();
     $("devState").textContent = `E16 · page ${st.page + 1}${st.unsaved ? " · unsaved" : ""}`;
     if (S.follow && st.page < X.PAGES && (st.page !== S.page || first)) setPage(st.page);
     else renderTabs();
     linkStatusSoon();
+  }
+
+  /* The scene was changed on the E16 (its Edit menu): offer Read. */
+  function deviceEdited() {
+    if (S.devEdited) return;
+    S.devEdited = true;
+    linkStatusSoon();
+    log("the scene was edited on the E16: Read from E16 to get it here");
+    notice("Edited on the E16", "<p>The E16's scene changed on the device. Read takes it into the editor" +
+      (dirty() ? "; changes here that weren't sent are lost." : ".") + " Send would replace it with this one.</p>",
+      [["Read from E16", () => $("readBtn").click()], ["Keep this one", () => notice(null)]]);
   }
 
   async function transfer(what, f) {
@@ -2058,6 +2075,7 @@ globalThis.E1 = (() => {
     const { scene, fixed } = X.decode(blob);
     if (fixed) log(`the E16's scene had ${fixed} out-of-range fields; fixed in the editor`);
     S.base = X.encode(scene);
+    S.devEdited = false;
     if (adopt) {
       S.scene = scene;
       renderAll();
@@ -2080,6 +2098,7 @@ globalThis.E1 = (() => {
     setPill("wait", "Sending…");
     const err = await X.writeBlob(client, blob, progress);
     S.base = blob;
+    S.devEdited = false;
     updateDirty(); saveDraft(); notice(null);
     const text = err === X.ERR.OK ? "live and saved on the E16" : err === X.ERR.BUSY ? "live; the E16 saves it in a moment (flash busy)"
       : "live, but the E16 couldn't save it: it's lost when you leave Compagnon. Send again.";
@@ -2188,6 +2207,7 @@ globalThis.E1 = (() => {
     S.hello = null;
     const deliver = (msgs) => msgs.forEach((m) => setTimeout(() => client && client.handle(m), 1));
     client = X.makeClient((bytes) => deliver(sim.receive(bytes)), { onState });
+    X.demoEdit = (fn) => deliver([sim.editOnDevice(fn)]); /* tests: an edit on the simulated E16 */
     for (const id of ["inSel", "outSel"]) $(id).replaceChildren(h("option", {}, "simulated E16"));
     connect();
   }
@@ -2283,7 +2303,7 @@ globalThis.E1 = (() => {
       connected: live, demo: !!sim, page: S.page + 1, knob: S.sel + 1, busy: S.busy,
       ports: sim ? "simulated E16 (editor demo)" : input && output ? `${input.name} / ${output.name}` : null,
       device: S.hello ? `${S.hello.name}, protocol ${S.hello.proto}, format ${S.hello.fmt}` : null,
-      e16State: S.dev || null,
+      e16State: S.dev || null, editedOnE16: !!S.devEdited,
     };
   }
   function linkStatusSend() {

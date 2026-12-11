@@ -414,6 +414,7 @@ export class Session {
       linked: L.origin || true, page: st.page, knob: st.knob, scene: this.scene.title,
       e16: st.connected ? `connected: ${st.ports}` : "the editor isn't connected to the E16",
       device: st.device || undefined, e16State: st.e16State || undefined,
+      editedOnE16: st.editedOnE16 ? "the scene was changed on the E16 itself: scene_read gets it (replaces the editor's)" : undefined,
       unsent: this.base ? this.dirty() : "the editor hasn't read the E16's scene yet", undoSteps: this.undo.length,
     };
   }

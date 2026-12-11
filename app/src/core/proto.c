@@ -106,9 +106,9 @@ int e1_proto_ack(uint8_t *out, uint8_t cmd, uint8_t err)
 
 int e1_proto_state(uint8_t *out, const e1_state_t *st)
 {
-    uint8_t d[6] = {st->scene, st->page, st->preset, st->capture ? 1 : 0, st->playing ? 1 : 0,
-                    st->unsaved ? 1 : 0};
-    return frame(out, E1_CMD_STATE, d, 6);
+    uint8_t d[7] = {st->scene, st->page, st->preset, st->capture ? 1 : 0, st->playing ? 1 : 0,
+                    st->unsaved ? 1 : 0, st->edits & 127u};
+    return frame(out, E1_CMD_STATE, d, 7);
 }
 
 int e1_pack7(const uint8_t *raw, int n, uint8_t *out, int cap)

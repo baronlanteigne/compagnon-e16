@@ -145,6 +145,7 @@ int e1_router_state_due(e1_router_t *r, e1_state_t *st)
     st->capture = r->loop ? r->loop->capture : 0;
     st->playing = r->loop ? r->loop->playing : 0;
     st->unsaved = r->unsaved;
+    st->edits = r->edits;
     if (r->state_forced)
         return 1;
     if (r->ctl->scene->state_ask) /* the scene says: only when asked */
@@ -153,7 +154,8 @@ int e1_router_state_due(e1_router_t *r, e1_state_t *st)
         return 1;
     const e1_state_t *l = &r->last_sent;
     return l->scene != st->scene || l->page != st->page || l->preset != st->preset ||
-           l->capture != st->capture || l->playing != st->playing || l->unsaved != st->unsaved;
+           l->capture != st->capture || l->playing != st->playing || l->unsaved != st->unsaved ||
+           l->edits != st->edits;
 }
 
 void e1_router_state_sent(e1_router_t *r, const e1_state_t *st)

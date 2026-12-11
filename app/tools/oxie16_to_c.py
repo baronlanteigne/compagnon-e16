@@ -137,7 +137,7 @@ def main():
             abbr = c_str(en.get('abbr'), 5)  # stock's abbreviation: the grid's short label, if it differs
             if abbr == c_str(label, 5):
                 abbr = '""'
-            w('        {{%s, %s}, %s, %s, %s, %d, 0, "", E1_SP_NONE, %s},' % (
+            w('        {{%s, %s}, %s, %s, %s, %d, 0, "", E1_SP_NONE, %s, 0, 0},' % (  # no push CC
                 d1, d2, c_str(label), rgb(en.get('color', 0)), pa, ACCEL.get(mode, 10), abbr))
     w('    },')
     w('};')

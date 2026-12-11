@@ -12,6 +12,7 @@
 #include "ctl.h"
 #include "loop.h"
 #include "perf.h"
+#include "menu.h"
 
 enum { E1_VIEW_CONTROL, E1_VIEW_PAGES, E1_VIEW_PRESETS };
 
@@ -59,6 +60,7 @@ typedef struct {
     uint8_t saver;          /* the screensaver is up */
     uint8_t rmt_kind;       /* a remote command's overlay: E1_RMT_* */
     uint32_t rmt_ms;        /* ... since */
+    const e1_menu_t *menu;  /* editing on the E16 (menu.h), over everything; 0 none */
 } e1_view_t;
 
 void ui_init(const e16_api_t *api);

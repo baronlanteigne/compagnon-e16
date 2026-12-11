@@ -200,5 +200,7 @@ int e1_value_text(const e1_dest_t *d, uint16_t pos, char *buf);
 int e1_scene_sanitize(e1_scene_t *s);
 /* A blank scene: 12 pages on channels 1-12, USB, CC7 1-16 per page. */
 void e1_scene_default(e1_scene_t *s);
+/* Encoder e's knob in the default scene (the editor's New, the E16's Clear). */
+void e1_control_default(e1_control_t *k, int e);
 
 #endif

@@ -360,19 +360,24 @@ void e1_scene_default(e1_scene_t *s)
         s->page[p].channel = (uint8_t)(p + 1);
         s->page[p].ports = E1_PORT_USB;
     }
-    for (int c = 0; c < E1_CONTROLS; c++) {
-        e1_control_t *k = &s->ctl[c];
-        int e = c % E1_ENCODERS;
-        char l[6] = {'C', 'C', (char)(e >= 9 ? '1' : '0' + e + 1), (char)(e >= 9 ? '0' + e - 9 : 0), 0, 0};
-        put_label(k->label, l);
-        k->accel = E1_ACC_SCENE;
-        k->rgb[0] = 0;
-        k->rgb[1] = 160;
-        k->rgb[2] = 255;
-        k->dest[0].type = E1_T_CC7;
-        k->dest[0].number = (uint8_t)(e + 1);
-        k->dest[0].max = 127;
-        k->dest[1].type = E1_T_OFF;
-        k->dest[1].max = 127;
-    }
+    for (int c = 0; c < E1_CONTROLS; c++)
+        e1_control_default(&s->ctl[c], c % E1_ENCODERS);
+}
+
+void e1_control_default(e1_control_t *k, int e)
+{
+    uint8_t *b = (uint8_t *)k;
+    for (unsigned i = 0; i < sizeof *k; i++)
+        b[i] = 0;
+    char l[6] = {'C', 'C', (char)(e >= 9 ? '1' : '0' + e + 1), (char)(e >= 9 ? '0' + e - 9 : 0), 0, 0};
+    put_label(k->label, l);
+    k->accel = E1_ACC_SCENE;
+    k->rgb[0] = 0;
+    k->rgb[1] = 160;
+    k->rgb[2] = 255;
+    k->dest[0].type = E1_T_CC7;
+    k->dest[0].number = (uint8_t)(e + 1);
+    k->dest[0].max = 127;
+    k->dest[1].type = E1_T_OFF;
+    k->dest[1].max = 127;
 }

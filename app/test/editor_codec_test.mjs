@@ -294,6 +294,14 @@ function cTransport() {
   return t;
 }
 
+// The E16's Edit menu offers the editor's colour swatches: menu.c's table, byte for byte.
+{
+  const src = readFileSync(path.join(app, "src", "core", "menu.c"), "utf8");
+  const body = src.slice(src.indexOf("e1_palette[E1_PALETTE_N][3] = {"), src.indexOf("};", src.indexOf("e1_palette[E1_PALETTE_N]")));
+  const c = [...body.matchAll(/\{(\d+), (\d+), (\d+)\}/g)].map((m) => m.slice(1).map((v) => (+v).toString(16).padStart(2, "0")).join(""));
+  check(c.length === X.LED_PALETTE.length && c.every((v, i) => v === X.LED_PALETTE[i]), "menu.c's palette == the editor's LED_PALETTE");
+}
+
 try {
   await session("sim", simTransport());
   const ct = cTransport();

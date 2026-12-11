@@ -204,6 +204,8 @@ static void flash(const char *msg)
 }
 
 static void preset_remote(uint8_t cc, uint8_t v);
+static void menu_close(int save);
+static int menu_learn(const uint8_t *msg, int len);
 static void special_remote(uint8_t cc, uint8_t v);
 static uint8_t preset_store(int slot);
 
@@ -661,6 +663,8 @@ static void handle_sysex(const uint8_t *msg, int len)
         if (n == 0 && ed.committed) {
             ed.committed = 0;
             e1_loop_clear(&loop, -1); /* a new scene: loops are lost, as on a stock scene change */
+            if (view.menu)
+                menu_close(0); /* the editor's scene wins */
             e1_ctl_remap(&ctl);
             e1_perf_remap(&perf);
             set_unsaved(1);
@@ -697,6 +701,7 @@ static void handle_sysex(const uint8_t *msg, int len)
         rt.edited = 0;
         e1_editor_scene_changed(&ed);
         set_unsaved(1);
+        rt.edits = (rt.edits + 1u) & 127u; /* the editor's copy is out of date */
     }
     sx_queue(E16_MIDI_USB, reply, e1_proto_ack(reply, cmd.cmd, err));
 }
@@ -712,6 +717,8 @@ static void midi_in(void)
         else if (m.data[0] == 0xF0)
             handle_sysex(m.data, (int)m.len);
         else if (m.len <= 3) {
+            if (menu_learn(m.data, (int)m.len))
+                continue;
             if (is_remote(m.data, (int)m.len))
                 input_ms = api->millis();
             events(e1_ctl_midi_in(&ctl, m.data, (int)m.len));
@@ -745,6 +752,7 @@ static uint8_t leave_ok[E16_ENC_COUNT]; /* pressed with Shift held, or in the pa
 static uint8_t leave_hinted;
 static uint32_t press_ms[E16_ENC_COUNT];
 static int shift_down, shift_used, shift_over_knob;
+static int shift_knob = -1; /* the first knob held when Shift went down */
 static uint32_t shift_ms;
 
 static int any_down(void)
@@ -807,6 +815,115 @@ static void push_cc_release(int e)
         return;
     push_cc_send(cc_held[e], cc_held_ports[e] & E1_PORT_ALL);
     cc_held_ports[e] = 0;
+}
+
+/* ---- editing on the E16 (menu.h): hold a knob + tap Shift ---- */
+
+static e1_menu_t menu;
+
+static char *put_num(char *p, unsigned v)
+{
+    char t[4];
+    int n = 0;
+    do {
+        t[n++] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v && n < 4);
+    while (n && p < flash_buf + sizeof flash_buf - 1)
+        *p++ = t[--n];
+    *p = 0;
+    return p;
+}
+
+/* After a menu step: its flash; a changed scene is remapped, unsaved, and
+ * the editor's copy of it out of date. */
+static void menu_after(int r)
+{
+    static const char said[][17] = {"", "", "", "", "copied", "pasted", "nothing copied", "cleared",
+                                    "learn: send a CC", "learn off"}; /* not pointers: those are RAM */
+    if (r > 0 && r < (int)(sizeof said / sizeof *said) && said[r][0])
+        flash(said[r]);
+    if (menu.mapped) {
+        menu.mapped = 0;
+        e1_ctl_remap(&ctl);
+        e1_perf_remap(&perf);
+        set_unsaved(1);
+        e1_editor_scene_changed(&ed);
+        rt.edits = (rt.edits + 1u) & 127u; /* STATE: the editor offers Read */
+    }
+}
+
+/* Opens the knob held as Shift went down (the control view only). Held
+ * knobs won't tap on release; a special knob held lets go unfired. */
+static void menu_open(void)
+{
+    if (view.view != E1_VIEW_CONTROL || shift_knob < 0 || shift_knob >= E1_ENCODERS)
+        return;
+    for (int e = 0; e < E16_ENC_COUNT; e++)
+        long_done[e] = 1;
+    view.sp_held = -1;
+    view.sp_turn = 0;
+    view.touch_glide = 0;
+    e1_menu_open(&menu, &scene, ctl.page * E1_ENCODERS + shift_knob);
+    view.menu = &menu;
+    view.flash = 0;
+}
+
+/* Leaving: saved, if it changed (save = 0: the editor replaced the scene). */
+static void menu_close(int save)
+{
+    view.menu = 0;
+    for (int e = 0; e < E16_ENC_COUNT; e++)
+        long_done[e] = 1;
+    if (save && menu.changed && save_scene(0) == E1_OK)
+        flash("saved");
+}
+
+/* A knob while the menu is up: knob 1 moves / changes, its tap selects;
+ * on the text screen knob n turns character n. Shift + knob 16 held still
+ * leaves the app. */
+static void menu_knob(int e, int steps, int p, uint32_t now)
+{
+    if (p && !down[e]) {
+        down[e] = 1;
+        press_ms[e] = now;
+        turned[e] = 0;
+        long_done[e] = 0;
+        leave_ok[e] = shift_down;
+        if (e == 15)
+            leave_hinted = 0;
+        if (shift_down)
+            shift_used = 1;
+    }
+    if (steps) {
+        if (down[e])
+            turned[e] = 1;
+        if (shift_down)
+            shift_used = 1;
+        if (menu.level == E1_MN_TEXT)
+            e1_menu_text_turn(&menu, e, steps);
+        else if (e == 0)
+            e1_menu_turn(&menu, steps, shift_down);
+        menu_after(0);
+    }
+    if (!p && down[e]) {
+        down[e] = 0;
+        push_cc_release(e); /* the knob held to get here */
+        if (e == 0 && !turned[e] && !long_done[e] && !shift_down && now - press_ms[e] < PUSH_TAP_MS)
+            menu_after(e1_menu_tap(&menu));
+    }
+}
+
+/* Learn: the CC taken; its flash. */
+static int menu_learn(const uint8_t *msg, int len)
+{
+    if (!view.menu || !e1_menu_learn(&menu, msg, len))
+        return 0;
+    char *f = put_num(put_flash_text(flash_buf, "learned ch ", 11), (msg[0] & 15u) + 1u);
+    put_num(put_flash_text(f, " CC ", 4), msg[1] & 127u);
+    menu_after(0);
+    flash(flash_buf);
+    return 1;
 }
 
 static void tap(int e)
@@ -1086,6 +1203,10 @@ static void surface(uint32_t now)
         shift_ms = now;
         shift_over_knob = any_down();
         shift_used = shift_over_knob;
+        shift_knob = -1;
+        for (int e = E16_ENC_COUNT - 1; e >= 0; e--)
+            if (down[e])
+                shift_knob = e;
         if (view.sp_held == SP_REMOTE)
             view.sp_held = -1; /* Shift lets go of a remote hold */
     }
@@ -1094,6 +1215,10 @@ static void surface(uint32_t now)
         int p = api->enc_pressed(e);
         if (steps || p != down[e])
             input_ms = now;
+        if (view.menu) {
+            menu_knob(e, steps, p, now);
+            continue;
+        }
         if (p && !down[e]) {
             down[e] = 1;
             press_ms[e] = now;
@@ -1140,7 +1265,7 @@ static void surface(uint32_t now)
             }
         }
     }
-    for (int e = 0; e < E1_ENCODERS; e++) {
+    for (int e = 0; e < E1_ENCODERS && !view.menu; e++) {
         if (!down[e] || turned[e] || long_done[e] || shift_down || now - press_ms[e] < LONG_MS)
             continue;
         if (view.sp_held >= 0 && e != view.sp_held) { /* a special knob held + hold a knob: the page */
@@ -1156,7 +1281,7 @@ static void surface(uint32_t now)
         }
     }
     /* Hold menu: hold Clr (knob 8) 1 s clears every loop */
-    if (down[7] && shift_down && !shift_over_knob && !turned[7] && !long_done[7] && now - press_ms[7] >= LONG_MS) {
+    if (down[7] && shift_down && !shift_over_knob && !view.menu && !turned[7] && !long_done[7] && now - press_ms[7] >= LONG_MS) {
         long_done[7] = 1;
         e1_loop_clear(&loop, -1);
         flash("loops cleared");
@@ -1180,8 +1305,12 @@ static void surface(uint32_t now)
     }
     if (!sh && shift_down) {
         shift_down = 0;
-        if (shift_over_knob) {
-            flash("edit control: phase 4");
+        if (view.menu) {
+            if (!shift_used && e1_menu_back(&menu)) /* Shift tap: back; from the top, leave */
+                menu_close(1);
+            menu_after(0);
+        } else if (shift_over_knob) {
+            menu_open();
         } else if (!shift_used && now - shift_ms < SHIFT_TAP_MS) {
             view.view = view.view == E1_VIEW_CONTROL ? E1_VIEW_PAGES : E1_VIEW_CONTROL;
             view.confirm = 0;
@@ -1190,7 +1319,7 @@ static void surface(uint32_t now)
         }
     }
     /* the Hold menu shows while Shift is held on its own, once it's clearly not a tap */
-    int hold = shift_down && !shift_over_knob && (shift_used || now - shift_ms >= SHIFT_TAP_MS);
+    int hold = shift_down && !shift_over_knob && !view.menu && (shift_used || now - shift_ms >= SHIFT_TAP_MS);
     if (hold && !view.hold) {
         view.hold_touch = -1;
         view.hold_half = 0;

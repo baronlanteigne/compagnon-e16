@@ -10,7 +10,7 @@ An unofficial app for the OXI E16, running on Charles Vestal's [e16-launcher](ht
 
 1. Install the launcher: [E16 Launcher Installer](https://charlesvestal.github.io/e16-sdk-examples/).
 2. Launcher menu → Disk mode, copy `compagnon.e16app` to `/apps/`.
-3. Start Compagnon. Edit the scene in the online editor (Chrome / Edge, allow MIDI + SysEx).
+3. Start Compagnon. Edit the scene in the online editor (Chrome / Edge, allow MIDI + SysEx), or on the E16: hold a knob + tap Shift (knob 1 = move / change, Shift = back; saved on leaving).
 
 ## Remote control (MIDI CC)
 

@@ -26,7 +26,9 @@ NAMES = ["grid", "turned: bipolar (from the scene)", "turned: custom -12.0..+12.
          "remote Random hold (CC 117): members", "remote Snapshot hold (CC 116), page 2",
          "K1 dark grey, K2 black; bipolar at the CW end", "bipolar at the CCW end", "bipolar centred: none lit",
          "bipolar one step up: LED 8", "K1 at 0: none; K2 at the top: all 16", "K1 one step up: LED 0; K2 one down: 15",
-         "Steps: K1 5 states at 3 (LEDs 6-8, split bar), K2 2 states on", "Steps: K1 first state, K2 off"]
+         "Steps: K1 5 states at 3 (LEDs 6-8, split bar), K2 2 states on", "Steps: K1 first state, K2 off",
+         "edit: knob 3's list, cursor on Colour", "edit: Dest 1, changing Max", "edit: custom display, scrolled",
+         "edit: the label, 4th character turned", "edit: the scene's list"]
 S = 4                      # OLED scale
 RING, PITCH = 26, 64       # ring radius, spacing
 

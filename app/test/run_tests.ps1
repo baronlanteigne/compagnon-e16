@@ -17,7 +17,7 @@ $src = @(
     "$root\src\core\out.c", "$root\src\core\proto.c", "$root\src\core\router.c",
     "$root\src\core\store.c", "$root\src\core\editor.c",
     "$root\src\core\clock.c", "$root\src\core\loop.c", "$root\src\core\perf.c",
-    "$root\src\core\sxq.c", "$root\src\scene_uroboros.c"
+    "$root\src\core\sxq.c", "$root\src\core\menu.c", "$root\src\scene_uroboros.c"
 )
 & $clang -std=c11 -O1 -g -Wall -Wextra -Werror -Wno-deprecated-declarations -Wno-missing-field-initializers `
     '-fsanitize=address,undefined' '-fno-sanitize-recover=undefined' `

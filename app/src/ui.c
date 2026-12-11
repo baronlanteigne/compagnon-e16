@@ -358,6 +358,28 @@ static void ring_full(const e1_view_t *v, int r, const uint8_t *rgb, uint32_t le
         ring_put(r, i, rgb, spin && i != at ? level / 3 : level);
 }
 
+/* Editing: knob 1 white (spinning while it changes a value), the edited
+ * knob in its colour when it's on the page shown (and it isn't knob 1); the
+ * text screen: its knobs dim, the one last turned lit. */
+static void ring_menu(const e1_view_t *v, uint32_t lit, uint32_t bg)
+{
+    const e1_menu_t *m = v->menu;
+    for (int r = 0; r < 16; r++)
+        ring_clear(r);
+    if (m->level == E1_MN_TEXT) {
+        int n0, n1;
+        e1_menu_text(m, 0, &n0);
+        e1_menu_text(m, 1, &n1);
+        for (int r = 0; r < n0 + n1 && r < 16; r++)
+            ring_full(v, r, c_white, r == m->text_pos ? lit : bg, 0);
+        return;
+    }
+    int e = m->ctl % E1_ENCODERS, here = m->ctl / E1_ENCODERS == v->ctl->page;
+    if (here && e != 0)
+        ring_full(v, e, m->s->ctl[m->ctl].rgb, lit, 0);
+    ring_full(v, 0, here && e == 0 ? m->s->ctl[m->ctl].rgb : c_white, lit, m->editing || m->learn);
+}
+
 static void ring_hold(const e1_view_t *v, uint32_t lit, uint32_t bg)
 {
     const e1_looper_t *L = v->loop;
@@ -431,7 +453,9 @@ static void ring_members(const e1_view_t *v, uint32_t lit, uint32_t bg)
 void ui_leds(const e1_view_t *v)
 {
     uint32_t lit = lit_level(v->ctl->scene), bg = bg_level(v->ctl->scene, lit);
-    if (v->hold) {
+    if (v->menu) {
+        ring_menu(v, lit, bg);
+    } else if (v->hold) {
         ring_hold(v, lit, bg);
     } else if (v->view == E1_VIEW_PAGES) {
         ring_pages(v, lit, bg);
@@ -885,6 +909,75 @@ static void oled_hold(const e1_view_t *v)
     }
 }
 
+/* Editing (menu.h): rows under the title, the cursor's inverted; while
+ * changing, only its value is (boxed). A scroll bar when it doesn't fit.
+ * The text screen: the characters at double size in a row of slots, the
+ * one last turned underlined; a label's short label below it. */
+#define MN_ROW0 10
+#define MN_ROW_H 9
+#define MN_SLOT 12
+
+static void menu_text(const e1_menu_t *m)
+{
+    int n0 = 0;
+    for (int f = 0; f < 2; f++) {
+        int len;
+        const char *b = e1_menu_text(m, f, &len);
+        if (!b)
+            continue;
+        int y = f ? 40 : 13;
+        if (f)
+            text(4 + len * MN_SLOT + 6, y + 4, "grid", 40, 1);
+        for (int i = 0; i < len; i++) {
+            char c[2] = {b[i] ? b[i] : ' ', 0};
+            int x = 4 + i * MN_SLOT, on = m->text_pos == (f ? n0 + i : i);
+            text_centred(x, MN_SLOT - 1, y, c, 2, 1);
+            if (on)
+                fill(x, y + 18, MN_SLOT - 2, 2, 1);
+            else
+                for (int px = x; px < x + MN_SLOT - 2; px += 2)
+                    pixel(px, y + 18, 1);
+        }
+        n0 = len;
+    }
+}
+
+static void oled_menu(const e1_view_t *v)
+{
+    const e1_menu_t *m = v->menu;
+    char t[E1_MENU_TITLE];
+    if (v->flash && v->now_ms - v->flash_ms < E1_FLASH_MS) {
+        header(v->flash);
+    } else {
+        e1_menu_title(m, t);
+        header(t);
+    }
+    if (m->level == E1_MN_TEXT) {
+        menu_text(m);
+        return;
+    }
+    int rows = e1_menu_rows(m);
+    for (int i = 0; i < E1_MENU_ROWS && m->top + i < rows; i++) {
+        int r = m->top + i, y = MN_ROW0 + i * MN_ROW_H, cur = r == m->cur;
+        char n[E1_MENU_NAME], val[E1_MENU_VALUE];
+        e1_menu_row(m, r, n, val);
+        int inv = cur && !m->editing, vw = text_width(val, 1, 70), vx = W - 5 - vw;
+        if (inv)
+            fill(0, y, W - 3, MN_ROW_H, 1);
+        text(2, y + 1, n, 56, !inv);
+        if (cur && m->editing) {
+            fill(vx - 3, y, vw + 6, MN_ROW_H, 1);
+            text(vx, y + 1, val, 70, 0);
+        } else {
+            text(vx, y + 1, val, 70, !inv);
+        }
+    }
+    if (rows > E1_MENU_ROWS) { /* the scroll bar */
+        int span = H - MN_ROW0, len = span * E1_MENU_ROWS / rows;
+        fill(W - 1, MN_ROW0 + span * m->top / rows, 1, len < 3 ? 3 : len, 1);
+    }
+}
+
 static void oled_pages(const e1_view_t *v)
 {
     const e1_ctl_t *c = v->ctl;
@@ -1048,6 +1141,8 @@ void ui_oled(const e1_view_t *v)
     g_v = v;
     if (v->saver)
         oled_saver(v);
+    else if (v->menu)
+        oled_menu(v);
     else if (v->hold)
         oled_hold(v);
     else if (v->view == E1_VIEW_PAGES)
@@ -1056,7 +1151,7 @@ void ui_oled(const e1_view_t *v)
         oled_presets(v);
     else
         oled_control(v);
-    if (!v->saver && !v->hold && v->view != E1_VIEW_CONTROL && remote_live(v))
+    if (!v->menu && !v->saver && !v->hold && v->view != E1_VIEW_CONTROL && remote_live(v))
         top_header(v, v->rmt_kind); /* over the pages / presets header */
     api->display_present();
 }

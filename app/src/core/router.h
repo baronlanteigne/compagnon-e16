@@ -33,6 +33,7 @@ typedef struct {
     uint8_t preset;       /* last loaded / stored, E1_NO_PRESET if none */
     uint8_t edited;       /* the scene changed (label, colour): the app marks it unsaved */
     uint8_t unsaved;      /* the app's: the scene differs from its file (STATE reports it) */
+    uint8_t edits;        /* the app's: counts changes to the scene made on the E16 (STATE) */
     uint8_t bcast_due;    /* the legacy page message is owed */
     uint8_t state_forced; /* a STATE is owed even if unchanged (7E) */
     uint8_t state_valid;  /* last_sent holds what the host has */

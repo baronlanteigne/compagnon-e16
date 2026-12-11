@@ -13,6 +13,7 @@
 #include "store.h"
 #include "editor.h"
 #include "sxq.h"
+#include "menu.h"
 #include "old_formats.h"
 
 extern const e1_scene_t e1_scene_uroboros;
@@ -615,9 +616,9 @@ static void test_proto(void)
     uint8_t o[E1_PROTO_MAX];
     const uint8_t ack[] = {0xF0, 0x7D, 0x45, 0x31, 0x70, 0x21, 3, 0xF7};
     CHECK(e1_proto_ack(o, 0x21, 3) == 8 && memcmp(o, ack, 8) == 0);
-    e1_state_t st = {0, 4, E1_NO_PRESET, 1, 0, 1};
-    const uint8_t sm[] = {0xF0, 0x7D, 0x45, 0x31, 0x60, 0, 4, 0x7F, 1, 0, 1, 0xF7};
-    CHECK(e1_proto_state(o, &st) == 12 && memcmp(o, sm, 12) == 0);
+    e1_state_t st = {0, 4, E1_NO_PRESET, 1, 0, 1, 130};
+    const uint8_t sm[] = {0xF0, 0x7D, 0x45, 0x31, 0x60, 0, 4, 0x7F, 1, 0, 1, 2, 0xF7};
+    CHECK(e1_proto_state(o, &st) == 13 && memcmp(o, sm, 13) == 0);
     const uint8_t lp[] = {0xF0, 0x7D, 0x01, 1, 0xF7};
     CHECK(e1_proto_page_legacy(o, 0) == 5 && memcmp(o, lp, 5) == 0); /* page 1 = byte 1 */
     e1_proto_page_legacy(o, 11);
@@ -656,6 +657,10 @@ static void test_router(void)
     e1_router_state_sent(&r, &st);
     scene.state_ask = 0;
     CHECK(e1_router_cmd(&r, &c) == E1_OK && e1_router_state_due(&r, &st) == 1 && st.page == 3);
+    e1_router_state_sent(&r, &st);
+    r.edits = 9; /* an edit on the E16: STATE says so */
+    CHECK(e1_router_state_due(&r, &st) == 1 && st.edits == 9);
+    e1_router_state_sent(&r, &st);
 
     e1_cmd_t lab = {E1_CMD_LABEL, 8, {2, 'g', 'r', 'a', 'v', 'i', 't', 'y'}};
     CHECK(e1_router_cmd(&r, &lab) == E1_OK);
@@ -2072,6 +2077,197 @@ static void test_sxq(void)
     CHECK(ok && rout == rin && rin > 1000 && q.used == 0);
 }
 
+/* ---- editing on the E16 (menu.h) ---- */
+
+static e1_menu_t menu;
+
+static int row_is(const e1_menu_t *m, int row, const char *name, const char *val)
+{
+    char n[E1_MENU_NAME], v[E1_MENU_VALUE];
+    e1_menu_row(m, row, n, v);
+    int ok = !strcmp(n, name) && (!val || !strcmp(v, val));
+    if (!ok)
+        printf("  row %d: \"%s\" = \"%s\"\n", row, n, v);
+    return ok;
+}
+
+/* tap a row, turn, tap: one value changed */
+static void set_row(e1_menu_t *m, int row, int steps, int coarse)
+{
+    m->cur = (uint8_t)row;
+    e1_menu_tap(m);
+    e1_menu_turn(m, steps, coarse);
+    e1_menu_tap(m);
+}
+
+static void test_menu(void)
+{
+    e1_scene_default(&scene);
+    e1_menu_t *m = &menu;
+    char t[E1_MENU_TITLE];
+    e1_menu_open(m, &scene, 2); /* P1 K3 */
+    e1_menu_title(m, t);
+    CHECK(!strcmp(t, "P1 K3 CC3"));
+    CHECK(e1_menu_rows(m) == 14); /* push none: no push CC rows */
+    CHECK(row_is(m, 0, "Label", "CC3") && row_is(m, 1, "Colour", "custom") && row_is(m, 3, "Dest 1", ">"));
+
+    /* colour: from "custom" to the palette's first, Shift: 1/16 of it */
+    m->cur = 1;
+    CHECK(e1_menu_tap(m) == E1_MN_EDITING);
+    e1_menu_turn(m, 1, 0);
+    CHECK(scene.ctl[2].rgb[0] == 255 && scene.ctl[2].rgb[1] == 0 && scene.ctl[2].rgb[2] == 0 && row_is(m, 1, "Colour", "hue 1"));
+    e1_menu_turn(m, 1, 1);
+    CHECK(row_is(m, 1, "Colour", "hue 5") && scene.ctl[2].rgb[0] == 128);
+    CHECK(e1_menu_tap(m) == E1_MN_EDITED && m->changed && !m->editing);
+    e1_menu_turn(m, 100, 0); /* the cursor stops at the ends */
+    CHECK(m->cur == 13 && m->top == 13 - E1_MENU_ROWS + 1);
+    e1_menu_turn(m, -100, 0);
+    CHECK(m->cur == 0 && m->top == 0);
+
+    /* Dest 1: 14-bit rescales the range and pairs the LSB */
+    e1_dest_t *x = &scene.ctl[2].dest[0];
+    x->max = 100;
+    m->cur = 3;
+    CHECK(e1_menu_tap(m) == E1_MN_OPENED && m->level == E1_MN_DEST && m->dest == 0);
+    e1_menu_title(m, t);
+    CHECK(!strcmp(t, "P1 K3 dest 1"));
+    set_row(m, 0, 1, 0);
+    CHECK(x->type == E1_T_CC14 && x->number2 == 35 && x->max == 12900 && row_is(m, 0, "Type", "CC 14-bit"));
+    CHECK(e1_menu_rows(m) == 11 && row_is(m, 4, "LSB CC", "35") && row_is(m, 10, "Learn", ""));
+    set_row(m, 3, 2, 0); /* CC 3 -> 5: the paired LSB follows */
+    CHECK(x->number == 5 && x->number2 == 37);
+    set_row(m, 8, 4, 0); /* display: custom adds from / to / decimals / unit */
+    CHECK(x->display == E1_DISP_CUSTOM && e1_menu_rows(m) == 15 && row_is(m, 9, "From", "0") && row_is(m, 12, "Unit", "-"));
+    set_row(m, 11, 1, 0);
+    set_row(m, 9, -5, 0);
+    CHECK(x->disp_dec == 1 && x->disp_lo == -5 && row_is(m, 9, "From", "-0.5"));
+    m->cur = 12; /* the unit: knob n turns character n */
+    CHECK(e1_menu_tap(m) == E1_MN_OPENED && m->level == E1_MN_TEXT);
+    int len;
+    CHECK(e1_menu_text(m, 0, &len) == x->unit && len == E1_UNIT_LEN && e1_menu_text(m, 1, &len) == 0);
+    e1_menu_text_turn(m, 0, 4);
+    e1_menu_text_turn(m, 2, 2);
+    CHECK(!memcmp(x->unit, "D B", 3) && m->text_pos == 2);
+    e1_menu_text_turn(m, 2, -2);
+    CHECK(x->unit[0] == 'D' && !x->unit[1] && !x->unit[2]);
+    e1_menu_text_turn(m, 7, 1); /* no character 8 */
+    CHECK(e1_menu_back(m) == 0 && m->level == E1_MN_DEST && m->cur == 12 && row_is(m, 12, "Unit", "D"));
+    m->cur = 14; /* Learn: the next CC in */
+    CHECK(e1_menu_tap(m) == E1_MN_LEARNING && m->learn && row_is(m, 14, "Learn", "send a CC"));
+    const uint8_t note[3] = {0x94, 60, 100}, cc[3] = {0xB4, 74, 99};
+    CHECK(e1_menu_learn(m, note, 3) == 0 && m->learn);
+    CHECK(e1_menu_learn(m, cc, 3) == 1 && !m->learn && x->channel == 5 && x->number == 74 && x->number2 == 106);
+    CHECK(e1_menu_back(m) == 0 && m->level == E1_MN_KNOB && m->cur == 3);
+
+    /* a CC push: a free CC and its rows */
+    set_row(m, 5, 4, 0);
+    CHECK(scene.ctl[2].push == E1_PUSH_CC_MOM && scene.ctl[2].push_cc == 20 && e1_menu_rows(m) == 17 &&
+          row_is(m, 6, "Push CC", "20") && row_is(m, 7, "Push ch", "page"));
+    /* special: one of a kind a page; hides the dests, push and mode */
+    scene.ctl[7].special = E1_SP_RAND;
+    set_row(m, 2, 2, 0);
+    CHECK(scene.ctl[2].special == E1_SP_RAND && scene.ctl[7].special == E1_SP_NONE && scene.ctl[2].push == E1_PUSH_NONE);
+    CHECK(e1_menu_rows(m) == 8 && row_is(m, 3, "Copy", "") && row_is(m, 4, "Paste", "empty"));
+
+    /* copy K3, paste onto K4 (the clipboard outlives the menu), clear */
+    m->cur = 3;
+    CHECK(e1_menu_tap(m) == E1_MN_COPIED);
+    e1_menu_open(m, &scene, 3);
+    CHECK(e1_menu_rows(m) == 14 && row_is(m, 10, "Paste", ""));
+    m->cur = 10;
+    CHECK(e1_menu_tap(m) == E1_MN_PASTED && scene.ctl[3].special == E1_SP_RAND && scene.ctl[2].special == E1_SP_NONE &&
+          !memcmp(scene.ctl[3].label, "CC3", 4));
+    CHECK(m->cur == 7 && e1_menu_rows(m) == 8);
+    m->cur = 5;
+    CHECK(e1_menu_tap(m) == E1_MN_CLEARED && scene.ctl[3].special == E1_SP_NONE && scene.ctl[3].dest[0].number == 4 &&
+          !memcmp(scene.ctl[3].label, "CC4", 4));
+
+    /* the page and the scene */
+    m->cur = 12;
+    CHECK(e1_menu_tap(m) == E1_MN_OPENED && m->level == E1_MN_PAGE);
+    e1_menu_title(m, t);
+    CHECK(!strcmp(t, "page 1") && row_is(m, 1, "Channel", "1"));
+    set_row(m, 1, 3, 0);
+    CHECK(scene.page[0].channel == 4 && e1_menu_back(m) == 0 && m->cur == 12);
+    m->cur = 13;
+    e1_menu_tap(m);
+    set_row(m, 1, -100, 0);
+    CHECK(scene.accel == E1_ACC_DIV8);
+    set_row(m, 1, 100, 0);
+    CHECK(scene.accel == E1_ACC_FINE3 && row_is(m, 1, "Mode", "fine3")); /* never Scene or Steps */
+    set_row(m, 9, 1, 0);
+    CHECK(scene.ssaver == E1_SSAVER_DEFAULT + 1 && row_is(m, 9, "Saver", "11 min"));
+    m->cur = 0;
+    e1_menu_tap(m);
+    e1_menu_text_turn(m, 0, 1);
+    CHECK(scene.title[0] == 'e' && !memcmp(scene.title, "eefault", 8));
+    CHECK(e1_scene_sanitize(&scene) == 0);
+    CHECK(e1_menu_back(m) == 0 && m->level == E1_MN_SCENE && e1_menu_back(m) == 0 && m->level == E1_MN_KNOB);
+    CHECK(e1_menu_back(m) == 1); /* from the top: leave */
+
+    /* a label: knobs 1-10, knobs 11-15 the grid's short label */
+    e1_menu_open(m, &scene, 0);
+    e1_menu_tap(m);
+    CHECK(m->level == E1_MN_TEXT && e1_menu_text(m, 0, &len) == scene.ctl[0].label && len == E1_LABEL_LEN);
+    CHECK(e1_menu_text(m, 1, &len) == scene.ctl[0].abbr && len == E1_ABBR_LEN);
+    e1_menu_text_turn(m, 10, 1);
+    e1_menu_text_turn(m, 15, 1);
+    CHECK(scene.ctl[0].abbr[0] == 'A' && !scene.ctl[0].abbr[1]);
+    e1_menu_title(m, t);
+    CHECK(!strcmp(t, "P1 K1 label"));
+    CHECK(e1_scene_sanitize(&scene) == 0);
+}
+
+/* Anything the knobs can do keeps the scene valid and the menu sane. */
+static void test_menu_fuzz(void)
+{
+    static e1_scene_t s2;
+    varied_scene(&s2);
+    e1_scene_sanitize(&s2);
+    e1_menu_t *m = &menu;
+    e1_menu_open(m, &s2, 37);
+    uint32_t r = 12345;
+    int bad = 0, insane = 0, leaves = 0, levels[5] = {0};
+    for (int i = 0; i < 30000; i++) {
+        r = r * 1103515245u + 12345u;
+        uint32_t a = r >> 8;
+        switch (a % 9) {
+        case 0: case 1: e1_menu_turn(m, (int)(a >> 4) % 7 - 3, (int)(a >> 3) & 1); break;
+        case 2: case 3: e1_menu_tap(m); break;
+        case 4:
+            if (e1_menu_back(m)) {
+                leaves++;
+                e1_menu_open(m, &s2, (int)((a >> 5) % E1_CONTROLS));
+            }
+            break;
+        case 5: e1_menu_text_turn(m, (int)(a >> 4) % 16, (int)(a >> 8) % 9 - 4); break;
+        case 6: {
+            const uint8_t msg[3] = {(uint8_t)(0xB0 | (a & 15)), (uint8_t)((a >> 4) & 127), 64};
+            e1_menu_learn(m, msg, 3);
+            break;
+        }
+        default: {
+            char n[E1_MENU_NAME], v[E1_MENU_VALUE], t[E1_MENU_TITLE];
+            for (int row = 0; row < e1_menu_rows(m); row++) {
+                e1_menu_row(m, row, n, v);
+                insane += strlen(n) >= sizeof n || strlen(v) >= sizeof v || !n[0];
+            }
+            e1_menu_title(m, t);
+            insane += strlen(t) >= sizeof t;
+            break;
+        }
+        }
+        int rows = e1_menu_rows(m);
+        insane += m->level != E1_MN_TEXT && (m->cur >= rows || m->top > m->cur || m->cur >= m->top + E1_MENU_ROWS);
+        levels[m->level]++;
+        if (i % 97 == 0)
+            bad += e1_scene_sanitize(&s2) != 0;
+    }
+    CHECK(bad == 0 && e1_scene_sanitize(&s2) == 0);
+    CHECK(insane == 0);
+    CHECK(leaves > 10 && levels[E1_MN_DEST] && levels[E1_MN_PAGE] && levels[E1_MN_SCENE] && levels[E1_MN_TEXT]);
+}
+
 int main(void)
 {
     test_mapping();
@@ -2079,6 +2275,8 @@ int main(void)
     test_fine();
     test_steps();
     test_push_cc();
+    test_menu();
+    test_menu_fuzz();
     test_turn_cc7();
     test_cc14_order();
     test_dual_and_swap();

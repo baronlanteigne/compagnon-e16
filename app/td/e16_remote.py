@@ -246,7 +246,8 @@ def parse(msg):
     if cmd == 0x60 and len(d) >= 6:
         return {'type': 'state', 'scene': d[0], 'page': d[1] + 1,
                 'preset': None if d[2] == 0x7F else d[2] + 1,
-                'capture': d[3], 'playing': d[4], 'unsaved': d[5]}
+                'capture': d[3], 'playing': d[4], 'unsaved': d[5],
+                'edits': d[6] if len(d) >= 7 else None}  # counts edits made on the E16
     if cmd == 0x70 and len(d) >= 2:
         return {'type': 'ack', 'cmd': d[0], 'err': d[1],
                 'error': ERR[d[1]] if d[1] < len(ERR) else str(d[1])}

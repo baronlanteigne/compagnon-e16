@@ -316,7 +316,40 @@ int main(int argc, char **argv)
     scene.ctl[0].accel = scene.ctl[1].accel = E1_ACC_SCENE;
     ctl.pos[0] = p0;
     ctl.pos[2] = p1;
+
+    /* editing on the E16 (menu.h), on a copy of the scene */
+    static e1_scene_t ms;
+    static e1_menu_t m;
+    ms = scene;
+    e1_menu_open(&m, &ms, 2);                     /* 47: knob 3's list, the cursor on Colour */
+    v.menu = &m;
+    e1_menu_turn(&m, 1, 0);
+    frame(&v);
+    e1_menu_turn(&m, 2, 0);                       /* 48: Dest 1, changing Max (boxed) */
+    e1_menu_tap(&m);
+    e1_menu_turn(&m, 6, 0);
+    e1_menu_tap(&m);
+    e1_menu_turn(&m, -1, 1);
+    frame(&v);
+    e1_menu_tap(&m);                              /* 49: a custom display: scrolled, the bar */
+    ms.ctl[2].dest[0].display = E1_DISP_CUSTOM;
+    ms.ctl[2].dest[0].disp_hi = 1000;
+    ms.ctl[2].dest[0].disp_dec = 1;
+    memcpy(ms.ctl[2].dest[0].unit, "Hz", 3);
+    e1_menu_turn(&m, 5, 0);
+    frame(&v);
+    e1_menu_back(&m);                             /* 50: the label, its 4th character turned */
+    m.cur = 0;
+    e1_menu_tap(&m);
+    e1_menu_text_turn(&m, 3, 1);
+    frame(&v);
+    e1_menu_back(&m);                             /* 51: the scene's list */
+    e1_menu_turn(&m, 99, 0);
+    e1_menu_tap(&m);
+    e1_menu_turn(&m, 7, 0);
+    frame(&v);
+    v.menu = 0;
     fclose(out);
-    printf("uirender: 47 frames (bipolar knob %d)\n", bip + 1);
+    printf("uirender: 52 frames (bipolar knob %d)\n", bip + 1);
     return 0;
 }
