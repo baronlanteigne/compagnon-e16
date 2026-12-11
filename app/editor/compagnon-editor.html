@@ -150,7 +150,7 @@ dialog#mcpDlg::backdrop { background: rgba(0, 0, 0, .55); }
 #mcpDlg .opts input.port { width: 70px; font-family: var(--mono); font-size: 12px; }
 #mcpDlg .lstate { font-size: 12px; color: var(--muted); }
 #mcpDlg .lstate.linked { color: var(--ok); }
-#mcpDlg .lstate.refused { color: var(--warn); }
+#mcpDlg .lstate.refused, #mcpDlg .lstate.blocked { color: var(--warn); }
 #mcpBtn.linked { border-color: var(--ok); color: var(--ok); }
 footer { border-top: 1px solid var(--edge); padding: 6px 14px; display: flex; gap: 14px; align-items: flex-start; }
 #log { list-style: none; margin: 0; padding: 0; height: 64px; overflow: auto; font-family: var(--mono); font-size: 11.5px; flex: 1; color: var(--muted); }
@@ -2188,7 +2188,9 @@ globalThis.E1 = (() => {
   function linkSend(m) { if (linkUp()) link.ws.send(JSON.stringify(m)); }
   function linkText() {
     return { off: "off", waiting: "waiting for the MCP server (start an agent session that has it)",
-      linked: "linked", refused: "another editor tab is linked" }[link.state] || link.state;
+      linked: "linked", refused: "another editor tab is linked",
+      blocked: "blocked by the browser: allow this site to reach apps on this computer (Local network access, in the site settings: the icon left of the address bar)",
+    }[link.state] || link.state;
   }
   function linkState(st) {
     if (st === link.state) return;
@@ -2227,14 +2229,27 @@ globalThis.E1 = (() => {
       linkStatusSend();
     };
     ws.onmessage = (ev) => { if (link.ws === ws) linkMessage(ev.data); };
-    ws.onclose = (ev) => {
+    ws.onclose = async (ev) => {
       if (link.ws !== ws) return;
       link.ws = null;
-      if (link.state === "linked") log("agent link closed (the agent session ended?)");
-      linkState(ev.code === 4001 ? "refused" : "waiting");
+      const was = link.state;
+      if (was === "linked") log("agent link closed (the agent session ended?)");
+      const blocked = ev.code !== 4001 && was !== "linked" && await linkBlocked();
+      if (!link.on || link.ws) return; /* turned off or reopened meanwhile */
+      linkState(ev.code === 4001 ? "refused" : blocked ? "blocked" : "waiting");
       /* tries again: 2 s, 4 s, … up to 30 s (each failed try is a console error in Chrome) */
       if (link.on) link.timer = setTimeout(linkOpen, ev.code === 4001 ? 10000 : Math.min(30000, 2000 * 2 ** link.fails++));
     };
+  }
+  /* Chrome asks before a page from the web reaches this computer (Local
+   * Network Access); denied, the link never gets through. A local copy
+   * (file://, localhost) isn't asked. */
+  async function linkBlocked() {
+    if (location.protocol === "file:" || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || !navigator.permissions) return false;
+    for (const name of ["loopback-network", "local-network-access"]) {
+      try { return (await navigator.permissions.query({ name })).state === "denied"; } catch { /* not this browser's name */ }
+    }
+    return false;
   }
   function linkPush() { /* this page's scene and base, when changed */
     if (!linkUp()) return;
