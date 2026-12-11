@@ -9,7 +9,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 | Path | What |
 | --- | --- |
 | `src/core/model.*` | scene → 12 pages → 16 controls; 2 dests (CC7 / CC14, MSB + LSB CC stored separately), push, RGB, 10-char label; mapping + value text (0–127/100/1000/9999, Custom lo–hi + decimals + 3-char unit, On/Off, Raw; Bipolar flag) |
-| `src/core/accel.*` | stock encoder modes Div8/4/2, Acc0–3, LSp2/4/6, plus **Fine1/2/3** (values 12 / 11 / 13, after Scene; 11 = the first Fine: slow = one output value of the finest dest a step, full 14-bit; spun = up to 1/51, 1/25, 1/16 of the range a step; `ctl.c` snaps to that dest's grid); accel + Fine curves = first guess, tune on the device |
+| `src/core/accel.*` | stock encoder modes Div8/4/2, Acc0–3, LSp2/4/6, plus **Fine1/2/3** (values 12 / 11 / 13, after Scene; 11 = the first Fine: slow = one output value of the finest dest a step, full 14-bit; spun = up to 1/51, 1/25, 1/16 of the range a step; `ctl.c` snaps to that dest's grid); accel + Fine curves = first guess, tune on the device; **Steps 2–16** (values 14–28, knobs only, not special knobs): `model.c` `e1_ctl_steps` / `e1_step_of` / `e1_step_pos` — n equal zones of the position, state i sends i/(n−1) of min..max; `out.c` / links send the snapped value (`e1_ctl_snap`), so morph / Random / looper / remote land on states; turning = `E1_STEP_TURN` (4) encoder steps a state; ring = the state's 16/n segment, OLED bar split in n |
 | `src/core/ctl.*` | positions, turn, push (swap / anchor), linked dests (same type + ch + CC, any page), MIDI feedback (never echoed), PC page select, Auto Transmit |
 | `src/core/out.*` | MIDI out after Swell: latest value only, dedupe, TRS 2000 / USB 20000 B/s, round-robin, CC14 byte order |
 | `src/core/proto.*` | SysEx `F0 7D 45 31 …` + ACK `70` + STATE `60`; legacy `F0 7D 01 <page 1-12> F7` |
@@ -32,7 +32,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 ## Build
 
 - Host tests: `pwsh app/test/run_tests.ps1`
-- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~49 KB, code limit ~88 KB; data + bss 63504 of 65280 B CCM, 1776 B left) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
+- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~49 KB, code limit ~88 KB; data + bss 63520 of 65280 B CCM, 1760 B left) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
 - Renamed from e16ctl (Dec 8): once, in Disk mode, rename the folder `/apps/e16ctl` to `/apps/compagnon` (scenes, presets, A / B, preset names) and delete `/apps/e16ctl.e16app`. Otherwise Compagnon starts on the built-in scene; nothing is lost, the old folder stays.
 
 ## Gestures
@@ -40,7 +40,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 | Gesture | Does |
 | --- | --- |
 | turn | control on current page |
-| tap knob | push action (swap Dest 1/2, or anchor), on release |
+| tap knob | push action (swap Dest 1/2, anchor, or Next state: a Steps knob's next, wrapping; else min ↔ max), on release |
 | tap Shift | pages view: knobs 1–12 = page, 16 = back |
 | Shift held + knobs | Hold menu (looper, below) |
 | pages view: tap 13 Capt / 14 Play | capture / play toggle, back to the controls |

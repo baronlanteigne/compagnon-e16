@@ -72,7 +72,7 @@ static void latch(e1_out_t *o, e1_ctl_t *c)
                 o->pend[s] = 0;
                 continue;
             }
-            uint16_t v = e1_pos_to_out(&c->scene->ctl[s >> 1].dest[s & 1], c->pos[s]);
+            uint16_t v = e1_pos_to_out(&c->scene->ctl[s >> 1].dest[s & 1], e1_ctl_snap(c->scene, s >> 1, c->pos[s]));
             if (v == c->known[s] && !(f & 1u))
                 continue;
             o->owed[s] = v;

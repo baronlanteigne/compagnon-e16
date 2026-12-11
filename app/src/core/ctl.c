@@ -111,7 +111,7 @@ static uint32_t set_from_hand(e1_ctl_t *c, int ctl, int d, uint16_t pos)
         c->pos[s] = pos;
         if (slot_active(c, s)) {
             e1_bit_set(c->dirty, s);
-            link_out(c, s, e1_pos_to_out(dest_of(c, s), pos));
+            link_out(c, s, e1_pos_to_out(dest_of(c, s), e1_ctl_snap(c->scene, ctl, pos)));
         }
     }
     return E1_EV_VALUES;
@@ -148,7 +148,19 @@ uint32_t e1_ctl_turn(e1_ctl_t *c, int enc, int steps, uint32_t now_ms)
     int d = e1_ctl_shown_dest(c, ctl);
     uint8_t mode = e1_ctl_accel(c->scene, ctl);
     int32_t p = (int32_t)c->pos[ctl * 2 + d];
-    if (E1_ACC_IS_FINE(mode)) { /* in the finest dest's output values, back onto its grid */
+    int n = e1_ctl_steps(c->scene, ctl);
+    if (n) { /* E1_STEP_TURN encoder steps a state; a change of direction starts over */
+        int32_t a = c->step_acc[enc];
+        if ((a > 0 && steps < 0) || (a < 0 && steps > 0))
+            a = 0;
+        a += steps;
+        int32_t move = a / E1_STEP_TURN;
+        c->step_acc[enc] = (int8_t)(a - move * E1_STEP_TURN);
+        if (!move)
+            return 0;
+        int32_t st = e1_step_of(n, (uint16_t)p) + move;
+        p = e1_step_pos(n, st < 0 ? 0 : st >= n ? n - 1 : (int)st);
+    } else if (E1_ACC_IS_FINE(mode)) { /* in the finest dest's output values, back onto its grid */
         int32_t span = fine_span(c, ctl, d);
         int32_t v = (p * span + (int32_t)E1_VMAX / 2) / (int32_t)E1_VMAX;
         v += e1_accel_fine(&c->acc[enc], mode, steps, now_ms, span);
@@ -178,6 +190,13 @@ uint32_t e1_ctl_push(e1_ctl_t *c, int enc)
     if (k->push == E1_PUSH_SWAP) {
         c->active[ctl] ^= 1u;
         return E1_EV_VALUES;
+    }
+    if (k->push == E1_PUSH_NEXT) {
+        int d = e1_ctl_shown_dest(c, ctl), n = e1_ctl_steps(c->scene, ctl);
+        uint16_t pos = c->pos[ctl * 2 + d];
+        if (n)
+            return set_from_hand(c, ctl, d, e1_step_pos(n, (e1_step_of(n, pos) + 1) % n));
+        return set_from_hand(c, ctl, d, pos > E1_VMAX / 2 ? 0 : (uint16_t)E1_VMAX);
     }
     if (k->push == E1_PUSH_ANCHOR) {
         int d = e1_ctl_shown_dest(c, ctl);
@@ -238,8 +257,10 @@ uint32_t e1_ctl_set_page(e1_ctl_t *c, int page)
     if (page < 0 || page >= E1_PAGES || page == c->page)
         return 0;
     c->page = (uint8_t)page;
-    for (int e = 0; e < E1_ENCODERS; e++)
+    for (int e = 0; e < E1_ENCODERS; e++) {
         e1_accel_reset(&c->acc[e]);
+        c->step_acc[e] = 0;
+    }
     if (c->scene->tx_page)
         e1_ctl_transmit_page(c);
     return E1_EV_PAGE | E1_EV_VALUES;

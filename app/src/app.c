@@ -7,8 +7,9 @@
  *   turn                 the knob's control on the current page; capture
  *                        armed: records it; not armed: erases its loop
  *   push (tap, no turn)  capture armed: starts / ends that knob's recording;
- *                        else its push action: swap Dest 1 / Dest 2, or
- *                        reset to the anchor (on release)
+ *                        else its push action: swap Dest 1 / Dest 2,
+ *                        reset to the anchor, or the next state (on
+ *                        release)
  *   Shift tap            the pages view: knobs 1-12 pick a page; 13 Capt
  *                        and 14 Play toggle (back to the controls); hold
  *                        Capt 1 s = "clear all loops?" (3 yes); 16 Exit

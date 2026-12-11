@@ -302,9 +302,21 @@ int main(int argc, char **argv)
     ctl.pos[0] = 1;                                /* 44: knob 1 one step up: LED 0; knob 2 one down: 0-14 */
     ctl.pos[2] = E1_VMAX - 1;
     frame(&v);
+    scene.ctl[0].accel = E1_ACC_STEPS + 5 - 2;    /* 45: Steps: knob 1, 5 states, at 3 (9000): */
+    scene.ctl[1].accel = E1_ACC_STEPS;            /*     LEDs 6-8, the split bar; knob 2, 2 states, */
+    ctl.pos[0] = 9000;                            /*     on: LEDs 8-15 */
+    ctl.pos[2] = E1_VMAX;
+    v.touch_ctl = 0;
+    v.touch_ms = v.now_ms;
+    frame(&v);
+    ctl.pos[0] = 0;                               /* 46: ... knob 1 at the first state, knob 2 off */
+    ctl.pos[2] = 100;
+    frame(&v);
+    v.touch_ctl = -1;
+    scene.ctl[0].accel = scene.ctl[1].accel = E1_ACC_SCENE;
     ctl.pos[0] = p0;
     ctl.pos[2] = p1;
     fclose(out);
-    printf("uirender: 45 frames (bipolar knob %d)\n", bip + 1);
+    printf("uirender: 47 frames (bipolar knob %d)\n", bip + 1);
     return 0;
 }

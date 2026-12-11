@@ -146,6 +146,10 @@ ok((await call("scene_set", { settings: { accel: "fine1" } })).accel === 12, "se
 ok((await call("scene_set", { settings: { accel: "scene" } })).error, "server: scene mode can't be scene");
 const fk = await call("controls_set", { items: [{ page: 1, knob: 3, accel: "fine3" }] });
 ok(!fk.error && (await call("scene_get", { page: 1, knob: 3 })).accel === "fine3", "server: knob mode fine3");
+ok((await call("scene_set", { settings: { accel: "steps5" } })).error, "server: steps isn't the scene's mode");
+const sk = await call("controls_set", { items: [{ page: 1, knob: 3, accel: "steps5", push: "next" }] });
+const sk3 = await call("scene_get", { page: 1, knob: 3 });
+ok(!sk.error && sk3.accel === "steps5" && sk3.push === "next", "server: knob steps5, push next");
 await client.close();
 
 console.log(`mcp: ${checks} checks, ${fails} failed`);

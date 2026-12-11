@@ -172,6 +172,73 @@ static void test_accel(void)
     CHECK(e1_accel_fine(&f, E1_ACC_FINE2, -1, 14300, 16383) == -1);
 }
 
+/* Steps: equal zones, states on min..max, E1_STEP_TURN steps a state,
+ * stops at the ends, push Next wraps, in-between positions send their
+ * state's value once; Next without steps toggles min / max. */
+static void test_steps(void)
+{
+    int ok = 1;
+    for (int n = 2; n <= E1_STEPS_MAX; n++)
+        for (int i = 0; i < n; i++)
+            ok &= e1_step_of(n, e1_step_pos(n, i)) == i;
+    CHECK(ok);
+    CHECK(e1_step_pos(5, 0) == 0 && e1_step_pos(5, 2) == 8192 && e1_step_pos(5, 4) == E1_VMAX);
+    int count[5] = {0};
+    for (uint32_t p = 0; p <= E1_VMAX; p++)
+        count[e1_step_of(5, (uint16_t)p)]++;
+    int lo = count[0], hi = count[0];
+    for (int i = 1; i < 5; i++) {
+        lo = count[i] < lo ? count[i] : lo;
+        hi = count[i] > hi ? count[i] : hi;
+    }
+    CHECK(hi - lo <= 1); /* equal zones: Random picks each state as often */
+
+    setup(); /* knob 1: CC7 1, 0-127 */
+    scene.ctl[0].accel = E1_ACC_STEPS + 5 - 2;
+    CHECK(e1_ctl_steps(&scene, 0) == 5);
+    uint32_t t = 300000;
+    CHECK(e1_ctl_turn(&ctl, 0, E1_STEP_TURN - 1, t) == 0 && ctl.pos[0] == 0);
+    CHECK(e1_ctl_turn(&ctl, 0, 1, t += 10) == E1_EV_VALUES && ctl.pos[0] == e1_step_pos(5, 1));
+    service();
+    const uint8_t s1[] = {0xB0, 1, 32};
+    CHECK(has(&sink, 2, s1, 3));
+    e1_ctl_turn(&ctl, 0, 2, t += 10);  /* a change of direction starts over */
+    e1_ctl_turn(&ctl, 0, -3, t += 10);
+    CHECK(ctl.pos[0] == e1_step_pos(5, 1));
+    e1_ctl_turn(&ctl, 0, -1, t += 10);
+    CHECK(ctl.pos[0] == 0);
+    e1_ctl_turn(&ctl, 0, 100, t += 10); /* spun: stops at the last state */
+    CHECK(ctl.pos[0] == E1_VMAX);
+    scene.ctl[0].push = E1_PUSH_NEXT;   /* Next: wraps */
+    CHECK(e1_ctl_push(&ctl, 0) == E1_EV_VALUES && ctl.pos[0] == 0);
+    e1_ctl_push(&ctl, 0);
+    CHECK(ctl.pos[0] == e1_step_pos(5, 1));
+    service();
+    sink_clear(&sink);
+    e1_ctl_set_pos(&ctl, 0, 0, 7000);   /* in between (morph, Random, remote): state 2's value */
+    service();
+    const uint8_t s2[] = {0xB0, 1, 64};
+    CHECK(sink.len[2] == 3 && has(&sink, 2, s2, 3));
+    e1_ctl_set_pos(&ctl, 0, 0, 7100);   /* the same state: nothing more */
+    service();
+    CHECK(sink.len[2] == 3);
+    scene.ctl[1].push = E1_PUSH_NEXT;   /* Next without steps: min <-> max */
+    CHECK(e1_ctl_push(&ctl, 1) == E1_EV_VALUES && ctl.pos[2] == E1_VMAX);
+    e1_ctl_push(&ctl, 1);
+    CHECK(ctl.pos[2] == 0);
+
+    setup(); /* the sanitizer: Steps on knobs only, Next not on a special knob */
+    e1_scene_sanitize(&scene);
+    scene.ctl[0].accel = E1_ACC_COUNT - 1;
+    CHECK(e1_scene_sanitize(&scene) == 0 && e1_ctl_steps(&scene, 0) == E1_STEPS_MAX);
+    scene.accel = E1_ACC_STEPS;
+    CHECK(e1_scene_sanitize(&scene) == 1 && scene.accel == E1_ACC_ACC0);
+    scene.ctl[2].special = E1_SP_RAND;
+    scene.ctl[2].accel = E1_ACC_STEPS;
+    scene.ctl[2].push = E1_PUSH_NEXT;
+    CHECK(e1_scene_sanitize(&scene) >= 1 && scene.ctl[2].push == E1_PUSH_NONE && e1_ctl_steps(&scene, 2) == 0);
+}
+
 /* A Fine knob turned slowly hits every output value once, both ways, on
  * CC14, CC7, an inverted and a narrow range; two dests go by the finer. */
 static void test_fine(void)
@@ -697,11 +764,13 @@ static void varied_scene(e1_scene_t *s)
     }
     for (int c = 0; c < E1_CONTROLS; c++) {
         e1_control_t *k = &s->ctl[c];
-        k->push = (uint8_t)(c % E1_PUSH_COUNT);
+        k->push = (uint8_t)(c % 3);
         k->accel = (uint8_t)(c % E1_ACC_COUNT);
         k->flags = (uint8_t)(c & 3);
         if (c % 7 == 0 && k->push != E1_PUSH_SWAP)
             k->special = (uint8_t)(1 + (c / 7) % 2);
+        else if (c % 11 == 5)
+            k->push = E1_PUSH_NEXT;
         k->rgb[0] = (uint8_t)c;
         k->rgb[1] = (uint8_t)(255 - c);
         k->rgb[2] = (uint8_t)(c * 7);
@@ -1963,6 +2032,7 @@ int main(void)
     test_mapping();
     test_accel();
     test_fine();
+    test_steps();
     test_turn_cc7();
     test_cc14_order();
     test_dual_and_swap();

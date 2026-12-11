@@ -115,6 +115,12 @@ same(X.encode(v3.scene), ub, "format 3 -> format 5 == C's");
 const swp = X.clone(u.scene);
 Object.assign(swp.ctls[0], { special: X.SP_SNAP, push: X.PUSH_SWAP });
 check(X.sanitize(swp) === 1 && swp.ctls[0].push === X.PUSH_NONE, "a special knob can't Swap");
+Object.assign(swp.ctls[1], { special: X.SP_RAND, push: X.PUSH_NEXT });
+check(X.sanitize(swp) === 1 && swp.ctls[1].push === X.PUSH_NONE, "a special knob can't step");
+swp.accel = X.ACC_STEPS;
+{ const n = X.sanitize(swp); check(n === 1 && swp.accel === 3 /* Acc0 */, `Steps isn't the scene's mode (${n}, ${swp.accel})`); }
+swp.ctls[2].accel = X.ACC_STEPS + X.STEPS_MAX - 2;
+check(X.sanitize(swp) === 0, "Steps 16 is a knob's mode");
 
 const ox = JSON.parse(readFileSync(path.resolve(app, "..", "my-scenes", "uroboros.oxie16"), "utf8"));
 const imp = X.fromOxie16(ox, "uroboros", 16);
@@ -238,6 +244,8 @@ async function session(name, transport) {
   s.stateAsk = 1; /* blob byte 28: the C side keeps it */
   s.accel = X.ACC_FINE1; /* Fine1 (12) the scene's, Fine3 (13) a knob's */
   s.ctls[18].accel = X.ACC_FINE3;
+  s.ctls[19].accel = X.ACC_STEPS + 3; /* Steps 5, push Next */
+  s.ctls[19].push = X.PUSH_NEXT;
   s.ctls[191].dest[1] = { type: X.T_CC14, channel: 3, ports: 5, number: 20, number2: 52, display: X.DISP_CUSTOM,
     dflags: X.DF_BIPOLAR, dispDec: 1, dispLo: -120, dispHi: 60, unit: "dB", min: 16000, max: 100, anchor: 8192 };
   check(X.sanitize(s) === 0, `${name}: edited scene is valid`);

@@ -50,6 +50,7 @@
  * never feedback (spec/midi-control.md). */
 #define E1_REMOTE_FIRST 102
 #define E1_REMOTE_LAST 117
+#define E1_STEP_TURN 4    /* Steps: encoder steps a state */
 
 typedef struct {
     e1_scene_t *scene;
@@ -62,6 +63,7 @@ typedef struct {
     uint32_t force[E1_BITWORDS];      /* ... even if unchanged */
     uint8_t fb_hi[E1_SLOTS], fb_lo[E1_SLOTS]; /* CC14 feedback halves */
     e1_accel_t acc[E1_ENCODERS];
+    int8_t step_acc[E1_ENCODERS];     /* Steps: encoder steps toward the next state */
     uint8_t bank;                     /* last Bank Select on the PC channel */
     uint8_t scene_req;                /* the scene asked for */
     uint8_t remote_cc, remote_val;    /* the last control CC (E1_EV_REMOTE) */

@@ -34,6 +34,35 @@ uint8_t e1_ctl_accel(const e1_scene_t *s, int c)
     return a;
 }
 
+int e1_ctl_steps(const e1_scene_t *s, int c)
+{
+    const e1_control_t *k = &s->ctl[c];
+    if (k->special != E1_SP_NONE || k->accel < E1_ACC_STEPS || k->accel >= E1_ACC_COUNT)
+        return 0;
+    return k->accel - E1_ACC_STEPS + 2;
+}
+
+int e1_step_of(int n, uint16_t pos)
+{
+    int i = (int)((uint32_t)pos * (uint32_t)n / (E1_VMAX + 1u));
+    return i < n ? i : n - 1;
+}
+
+uint16_t e1_step_pos(int n, int state)
+{
+    if (state <= 0 || n < 2)
+        return 0;
+    if (state >= n - 1)
+        return (uint16_t)E1_VMAX;
+    return (uint16_t)(((uint32_t)state * E1_VMAX + (uint32_t)(n - 1) / 2) / (uint32_t)(n - 1));
+}
+
+uint16_t e1_ctl_snap(const e1_scene_t *s, int c, uint16_t pos)
+{
+    int n = e1_ctl_steps(s, c);
+    return n ? e1_step_pos(n, e1_step_of(n, pos)) : pos;
+}
+
 int e1_dest_active(const e1_scene_t *s, int c, int d)
 {
     uint8_t t = s->ctl[c].dest[d].type;
@@ -211,7 +240,7 @@ int e1_scene_sanitize(e1_scene_t *s)
 {
     int n = sanitize_text(s->title, E1_LABEL_LEN);
     n += clamp8(&s->accel, 0, E1_ACC_COUNT - 1, E1_ACC_ACC0);
-    if (s->accel == E1_ACC_SCENE) { /* never SCENE */
+    if (s->accel == E1_ACC_SCENE || s->accel >= E1_ACC_STEPS) { /* never SCENE or Steps */
         s->accel = E1_ACC_ACC0;
         n++;
     }
@@ -251,7 +280,8 @@ int e1_scene_sanitize(e1_scene_t *s)
         n += clamp8(&k->accel, 0, E1_ACC_COUNT - 1, E1_ACC_SCENE);
         n += clamp8(&k->flags, 0, E1_CF_NO_RANDOM | E1_CF_NO_SNAP, 0);
         n += clamp8(&k->special, 0, E1_SP_COUNT - 1, E1_SP_NONE);
-        if (k->special != E1_SP_NONE && k->push == E1_PUSH_SWAP) { /* one position: the morph or amount */
+        if (k->special != E1_SP_NONE && (k->push == E1_PUSH_SWAP || k->push == E1_PUSH_NEXT)) {
+            /* one position: the morph or amount */
             k->push = E1_PUSH_NONE;
             n++;
         }

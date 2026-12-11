@@ -48,8 +48,8 @@ const controlEdit = {
   colour: z.union([z.string(), z.array(z.number().int().min(0).max(255)).length(3)]).optional()
     .describe("#rrggbb or [r,g,b]; on the LEDs only hue + saturation count above 75 % value, darker dims, black = off"),
   special: z.enum(ENUMS.special).optional().describe("none, snapshot (morph A-B knob) or random (Random knob); a special knob sends nothing"),
-  push: z.enum(ENUMS.push).optional().describe("none, swap (dest 1 <-> dest 2) or anchor (jump to the anchor)"),
-  accel: z.enum(ENUMS.accel).optional().describe("encoder mode; scene = the scene's; fine1/2/3 = one value a step turned slowly (full 14-bit), spun up to 1/51, 1/25, 1/16 of the range a step"),
+  push: z.enum(ENUMS.push).optional().describe("none, swap (dest 1 <-> dest 2), anchor (jump to the anchor) or next (a steps knob's next state, wrapping; else min <-> max)"),
+  accel: z.enum(ENUMS.accel).optional().describe("encoder mode; scene = the scene's; fine1/2/3 = one value a step turned slowly (full 14-bit), spun up to 1/51, 1/25, 1/16 of the range a step; steps2-steps16 = snaps to that many states spread over min-max (steps2 = on/off), the ring and screen bar split to match; display onoff or custom 1-N shows the state"),
   random: z.boolean().optional().describe("takes part in Random"),
   snapshot: z.boolean().optional().describe("takes part in snapshots / morph"),
   dest1: dest.optional(), dest2: dest.optional(),

@@ -324,8 +324,12 @@ static void ring_control(const e1_view_t *v, int enc, uint32_t lit, uint32_t bg)
     if (t && t->state == E1_TR_COUNTIN && !beat_on(v))
         rgb = k->rgb;
     uint16_t pos = c->pos[ctl * 2 + d];
-    int lo = 0, hi = -1; /* the LEDs lit */
-    if (k->special != E1_SP_NONE) { /* the amount / morph position */
+    int lo = 0, hi = -1, n = e1_ctl_steps(c->scene, ctl); /* the LEDs lit */
+    if (n) { /* Steps: the ring in n segments, the state's lit */
+        int st = e1_step_of(n, pos);
+        lo = st * RING_LEDS / n;
+        hi = (st + 1) * RING_LEDS / n - 1;
+    } else if (k->special != E1_SP_NONE) { /* the amount / morph position */
         hi = ring_count(0, E1_VMAX, pos, RING_LEDS) - 1;
     } else {
         const e1_dest_t *x = &k->dest[d];
@@ -569,10 +573,11 @@ static int touch_live(const e1_view_t *v)
 }
 
 /* Full screen: label (2x, 1x if wide), value (3x, 2x if wide), position
- * bar (from the left or the centre). Top right: the transport icon and,
+ * bar (from the left or the centre; Steps: in that many parts, the state's
+ * filled). Top right: the transport icon and,
  * tag >= 0, a SWAP knob's dest (0 / 1); the label keeps clear of them
  * (centred on the screen if it can, else left of them). */
-static void big(const e1_view_t *v, const char *l, const char *val, uint16_t pos, int bipolar, int tag)
+static void big(const e1_view_t *v, const char *l, const char *val, uint16_t pos, int bipolar, int tag, int steps)
 {
     const uint8_t *ic = transport_icon(v);
     int avail = W - (tag >= 0 ? 11 : 0) - (ic ? 12 : 0);
@@ -601,7 +606,14 @@ static void big(const e1_view_t *v, const char *l, const char *val, uint16_t pos
     fill(0, by - 2, 1, bh + 4, 1);
     fill(W - 1, by - 2, 1, bh + 4, 1);
     int n = (int)(((uint32_t)pos * (uint32_t)bw + E1_VMAX / 2) / E1_VMAX);
-    if (bipolar) {
+    if (steps) {
+        int st = e1_step_of(steps, pos);
+        for (int i = 1; i < steps; i++) /* the dividers, a dark pixel each side of the filled part */
+            fill(bx + i * bw / steps, by, 1, bh, 1);
+        int a = st ? bx + st * bw / steps + 2 : bx;
+        int b = st < steps - 1 ? bx + (st + 1) * bw / steps - 2 : bx + bw - 1;
+        fill(a, by, b - a + 1, bh, 1);
+    } else if (bipolar) {
         int mid = bw / 2;
         int a = n < mid ? n : mid, b = n < mid ? mid : n;
         fill(bx + a, by, b - a + 1, bh, 1);
@@ -620,11 +632,12 @@ static void oled_touch(const e1_view_t *v)
     const e1_control_t *k = &c->scene->ctl[ctl];
     int d = e1_ctl_shown_dest(c, ctl);
     const e1_dest_t *x = &k->dest[d];
-    uint16_t pos = c->pos[ctl * 2 + d];
+    uint16_t pos = e1_ctl_snap(c->scene, ctl, c->pos[ctl * 2 + d]);
     char l[E1_LABEL_LEN + 1], val[E1_VALUE_LEN + 8];
     put_ctl_label(l, c, ctl);
     e1_value_text(x, pos, val);
-    big(v, l, val, pos, (x->dflags & E1_DF_BIPOLAR) != 0, k->push == E1_PUSH_SWAP ? d : -1);
+    big(v, l, val, pos, (x->dflags & E1_DF_BIPOLAR) != 0, k->push == E1_PUSH_SWAP ? d : -1,
+        e1_ctl_steps(c->scene, ctl));
 }
 
 /* A remote Random amount or morph for the current page: shown while
@@ -699,7 +712,7 @@ static void top_header(const e1_view_t *v, int kind)
 static void cell_value(char *l, const e1_ctl_t *c, int ctl)
 {
     int d = e1_ctl_shown_dest(c, ctl);
-    e1_value_text(&c->scene->ctl[ctl].dest[d], c->pos[ctl * 2 + d], l);
+    e1_value_text(&c->scene->ctl[ctl].dest[d], e1_ctl_snap(c->scene, ctl, c->pos[ctl * 2 + d]), l);
     int n = 0;
     while (l[n])
         n++;

@@ -31,8 +31,10 @@ enum { E1_T_OFF, E1_T_CC7, E1_T_CC14, E1_T_COUNT };
 #define E1_PORT_ALL 7u
 
 /* Push actions. SWAP: push flips Dest 1 / Dest 2, each keeps its own
- * position. Otherwise both destinations follow the one knob position. */
-enum { E1_PUSH_NONE, E1_PUSH_SWAP, E1_PUSH_ANCHOR, E1_PUSH_COUNT };
+ * position. Otherwise both destinations follow the one knob position.
+ * NEXT: the next state of a Steps knob (wraps to the first); on a knob
+ * without steps, min <-> max. */
+enum { E1_PUSH_NONE, E1_PUSH_SWAP, E1_PUSH_ANCHOR, E1_PUSH_NEXT, E1_PUSH_COUNT };
 
 /* Value display. 127 / 100 / 1000 / 9999 scale the position; CUSTOM shows
  * disp_lo..disp_hi with disp_dec decimals and the unit; RAW is the output
@@ -53,11 +55,13 @@ enum { E1_DISP_127, E1_DISP_100, E1_DISP_1000, E1_DISP_9999, E1_DISP_CUSTOM, E1_
 
 /* Encoder modes, stock's names. SCENE = follow the scene's mode. */
 /* Fine1-3 aren't stock modes (accel.h); after SCENE so stored values stay.
- * FINE2 is 11 (the first Fine, before there were three). */
+ * FINE2 is 11 (the first Fine, before there were three). STEPS + n - 2:
+ * Steps, n states (2..E1_STEPS_MAX), a knob's only (not the scene's). */
+#define E1_STEPS_MAX 16
 enum { E1_ACC_DIV8, E1_ACC_DIV4, E1_ACC_DIV2, E1_ACC_ACC0, E1_ACC_ACC1, E1_ACC_ACC2, E1_ACC_ACC3,
        E1_ACC_LSP2, E1_ACC_LSP4, E1_ACC_LSP6, E1_ACC_SCENE, E1_ACC_FINE2, E1_ACC_FINE1, E1_ACC_FINE3,
-       E1_ACC_COUNT };
-#define E1_ACC_IS_FINE(m) ((m) >= E1_ACC_FINE2 && (m) < E1_ACC_COUNT)
+       E1_ACC_STEPS, E1_ACC_COUNT = E1_ACC_STEPS + E1_STEPS_MAX - 1 };
+#define E1_ACC_IS_FINE(m) ((m) >= E1_ACC_FINE2 && (m) <= E1_ACC_FINE3)
 
 typedef struct {
     uint8_t type;     /* E1_T_* */
@@ -151,6 +155,15 @@ uint8_t e1_dest_channel(const e1_scene_t *s, int c, int d);
 uint8_t e1_dest_ports(const e1_scene_t *s, int c, int d);
 /* The control's encoder mode with SCENE resolved. */
 uint8_t e1_ctl_accel(const e1_scene_t *s, int c);
+
+/* Steps: the range in n equal zones, state i (0..n-1) sends the value at
+ * i / (n - 1) of min..max. e1_ctl_steps: control c's n, 0 if not Steps
+ * (a special knob never is). */
+int e1_ctl_steps(const e1_scene_t *s, int c);
+int e1_step_of(int n, uint16_t pos);       /* pos -> state */
+uint16_t e1_step_pos(int n, int state);    /* state -> its position */
+/* pos as control c sends and shows it: a Steps knob's on its state. */
+uint16_t e1_ctl_snap(const e1_scene_t *s, int c, uint16_t pos);
 /* 1 if destination d of control c sends anything. */
 int e1_dest_active(const e1_scene_t *s, int c, int d);
 

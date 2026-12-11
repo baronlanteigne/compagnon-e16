@@ -38,10 +38,11 @@ function midi() {
 /* ---- names <-> numbers ---- */
 
 const TYPES = ["off", "cc7", "cc14"];
-const PUSHES = ["none", "swap", "anchor"];
+const PUSHES = ["none", "swap", "anchor", "next"];
 const SPECIALS = ["none", "snapshot", "random"];
 const DISPLAYS = ["0-127", "0-100", "0-1000", "0-9999", "custom", "onoff", "raw"];
-const ACCELS = ["div8", "div4", "div2", "acc0", "acc1", "acc2", "acc3", "lsp2", "lsp4", "lsp6", "scene", "fine2", "fine1", "fine3"];
+const ACCELS = ["div8", "div4", "div2", "acc0", "acc1", "acc2", "acc3", "lsp2", "lsp4", "lsp6", "scene", "fine2", "fine1", "fine3",
+  ...Array.from({ length: 15 }, (_, i) => `steps${i + 2}`)];
 export const ENUMS = { type: TYPES, push: PUSHES, special: SPECIALS, display: DISPLAYS, accel: ACCELS };
 
 function enumIn(list, v, what) {
@@ -213,11 +214,15 @@ export function editControl(X, s, c, f) {
   if (f.colour !== undefined) k.rgb = rgbIn(f.colour);
   if (f.special !== undefined) k.special = enumIn(SPECIALS, f.special, what + ".special");
   if (f.push !== undefined) k.push = enumIn(PUSHES, f.push, what + ".push");
-  if (k.special !== X.SP_NONE && k.push === X.PUSH_SWAP) {
-    if (f.push !== undefined) throw new Error(`${what}: a special knob can't swap dests`);
+  if (k.special !== X.SP_NONE && (k.push === X.PUSH_SWAP || k.push === X.PUSH_NEXT)) {
+    if (f.push !== undefined) throw new Error(`${what}: a special knob can't ${k.push === X.PUSH_SWAP ? "swap dests" : "step"}`);
     k.push = X.PUSH_NONE;
   }
   if (f.accel !== undefined) k.accel = enumIn(ACCELS, f.accel, what + ".accel");
+  if (k.special !== X.SP_NONE && k.accel >= X.ACC_STEPS) {
+    if (f.accel !== undefined) throw new Error(`${what}: a special knob can't have steps`);
+    k.accel = X.ACC_SCENE;
+  }
   if (f.random !== undefined) k.flags = f.random ? k.flags & ~X.CF_NO_RANDOM : k.flags | X.CF_NO_RANDOM;
   if (f.snapshot !== undefined) k.flags = f.snapshot ? k.flags & ~X.CF_NO_SNAP : k.flags | X.CF_NO_SNAP;
   if (f.dest1) editDest(X, k.dest[0], f.dest1, e, what + ".dest1");
@@ -246,6 +251,7 @@ export function editScene(X, s, f) {
     else if (k === "accel") {
       const i = enumIn(ACCELS, typeof v === "string" && /^\d+$/.test(v) ? Number(v) : v, "accel");
       if (i === X.ACC_SCENE) throw new Error("accel: the scene's mode can't be scene");
+      if (i >= X.ACC_STEPS) throw new Error("accel: steps is a knob's mode, not the scene's");
       s.accel = i;
     }
     else if (SCENE_RANGES[k]) s[k] = int(v, ...SCENE_RANGES[k], k);

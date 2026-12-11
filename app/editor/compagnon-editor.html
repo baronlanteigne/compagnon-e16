@@ -218,8 +218,9 @@ globalThis.E1 = (() => {
   "use strict";
   const PAGES = 12, ENC = 16, CTLS = PAGES * ENC, LABEL = 10;
   const T_OFF = 0, T_CC7 = 1, T_CC14 = 2, T_COUNT = 3;
-  const PUSH_NONE = 0, PUSH_SWAP = 1, PUSH_ANCHOR = 2, PUSH_COUNT = 3;
-  const DISP_127 = 0, DISP_CUSTOM = 4, DISP_COUNT = 7, ACC_ACC0 = 3, ACC_SCENE = 10, ACC_FINE2 = 11, ACC_FINE1 = 12, ACC_FINE3 = 13, ACC_COUNT = 14;
+  const PUSH_NONE = 0, PUSH_SWAP = 1, PUSH_ANCHOR = 2, PUSH_NEXT = 3, PUSH_COUNT = 4;
+  const DISP_127 = 0, DISP_CUSTOM = 4, DISP_COUNT = 7, ACC_ACC0 = 3, ACC_SCENE = 10, ACC_FINE2 = 11, ACC_FINE1 = 12, ACC_FINE3 = 13,
+    ACC_STEPS = 14, STEPS_MAX = 16, ACC_COUNT = ACC_STEPS + STEPS_MAX - 1, STEP_TURN = 4; /* ACC_STEPS + n - 2: Steps, n states */
   const PORT_USB = 4, PORT_ALL = 7, DF_BIPOLAR = 1, UNIT_LEN = 3, VALUE_LEN = 12;
   /* phase 6 (spec/phase6.md): special knobs, who takes part, Random, the screensaver */
   const CF_NO_RANDOM = 1, CF_NO_SNAP = 2, SP_NONE = 0, SP_SNAP = 1, SP_RAND = 2, SP_COUNT = 3;
@@ -248,9 +249,10 @@ globalThis.E1 = (() => {
     "transfer incomplete", "scene data rejected", "busy", "file error"];
   const NAMES = {
     type: ["Off", "CC 7-bit", "CC 14-bit"],
-    push: ["None", "Swap Dest 1 / Dest 2", "Set to anchor"],
+    push: ["None", "Swap Dest 1 / Dest 2", "Set to anchor", "Next state"],
     display: ["0–127", "0–100", "0–1000", "0–9999", "Custom…", "On / Off", "Raw"],
-    accel: ["Div8", "Div4", "Div2", "Acc0", "Acc1", "Acc2", "Acc3", "LSp2", "LSp4", "LSp6", "Scene", "Fine2", "Fine1", "Fine3"],
+    accel: ["Div8", "Div4", "Div2", "Acc0", "Acc1", "Acc2", "Acc3", "LSp2", "LSp4", "LSp6", "Scene", "Fine2", "Fine1", "Fine3",
+      ...Array.from({ length: STEPS_MAX - 1 }, (_, i) => `Steps ${i + 2}${i ? "" : " (on / off)"}`)],
     loopMode: ["No Sync", "Free Sync", "Fixed Sync"],
     loopQuant: ["Bar", "Beat", "Phrase (4 bars)"],
     loopSmode: ["Wrap (cross-fade)", "Tail (ramp)"],
@@ -436,7 +438,7 @@ globalThis.E1 = (() => {
   function sanitize(s) {
     let n = fixLabel(s, "title");
     n += clamp8(s, "accel", 0, ACC_COUNT - 1, ACC_ACC0);
-    if (s.accel === ACC_SCENE) { s.accel = ACC_ACC0; n++; } /* never Scene */
+    if (s.accel === ACC_SCENE || s.accel >= ACC_STEPS) { s.accel = ACC_ACC0; n++; } /* never Scene or Steps */
     n += clamp8(s, "txEntry", 0, 1, 0);
     n += clamp8(s, "txPage", 0, 1, 0);
     n += clamp8(s, "txPreset", 0, 1, 0);
@@ -468,7 +470,7 @@ globalThis.E1 = (() => {
       n += clamp8(k, "accel", 0, ACC_COUNT - 1, ACC_SCENE);
       n += clamp8(k, "flags", 0, CF_NO_RANDOM | CF_NO_SNAP, 0);
       n += clamp8(k, "special", 0, SP_COUNT - 1, SP_NONE);
-      if (k.special !== SP_NONE && k.push === PUSH_SWAP) { k.push = PUSH_NONE; n++; } /* one position */
+      if (k.special !== SP_NONE && (k.push === PUSH_SWAP || k.push === PUSH_NEXT)) { k.push = PUSH_NONE; n++; } /* one position */
       for (let i = 0; i < 3; i++) n += clamp8(k.rgb, i, 0, 255, 0);
       for (const x of k.dest) {
         n += clamp8(x, "type", 0, T_COUNT - 1, T_OFF);
@@ -959,7 +961,7 @@ globalThis.E1 = (() => {
   }
 
   return {
-    PAGES, ENC, CTLS, LABEL, ABBR, T_OFF, T_CC7, T_CC14, PUSH_NONE, PUSH_SWAP, PUSH_ANCHOR, ACC_SCENE, ACC_FINE1, ACC_FINE2, ACC_FINE3,
+    PAGES, ENC, CTLS, LABEL, ABBR, T_OFF, T_CC7, T_CC14, PUSH_NONE, PUSH_SWAP, PUSH_ANCHOR, PUSH_NEXT, ACC_SCENE, ACC_FINE1, ACC_FINE2, ACC_FINE3, ACC_STEPS, STEPS_MAX, STEP_TURN,
     CF_NO_RANDOM, CF_NO_SNAP, SP_NONE, SP_SNAP, SP_RAND, SSAVER_DEFAULT, SSAVER_MAX, RND_AMT_DEFAULT, RND_AMT_MAX,
     RND_GLIDE_MAX,
     DISP_CUSTOM, DF_BIPOLAR, UNIT_LEN, LED_DEFAULT, BG_DEFAULT, LOOPER_DEFAULTS, LOOP_LEN_MAX, STIME_MAX,
@@ -979,7 +981,9 @@ globalThis.E1 = (() => {
   const X = globalThis.E1, N = X.NAMES;
   /* Encoder modes for a select: the stock ones, Fine1-3, then (a knob's)
    * Scene with the scene's mode. */
-  const accelOpts = (knob) => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, X.ACC_FINE1, X.ACC_FINE2, X.ACC_FINE3, ...(knob ? [X.ACC_SCENE] : [])]
+  /* steps: a knob that sends (not the scene's mode, not a special knob) */
+  const accelOpts = (knob, steps = knob) => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, X.ACC_FINE1, X.ACC_FINE2, X.ACC_FINE3,
+    ...(steps ? range(X.STEPS_MAX - 1).map((i) => X.ACC_STEPS + i) : []), ...(knob ? [X.ACC_SCENE] : [])]
     .map((i) => [i, i === X.ACC_SCENE ? `Scene (${N.accel[S.scene.accel]})` : N.accel[i]]);
   const $ = (id) => document.getElementById(id);
   const DEMO = new URLSearchParams(location.search).has("demo");
@@ -1273,7 +1277,8 @@ globalThis.E1 = (() => {
       const k = S.scene.ctls[S.page * X.ENC + e], sp = k.special;
       const out = [k.flags & X.CF_NO_SNAP ? "snap" : "", k.flags & X.CF_NO_RANDOM ? "rnd" : ""].filter(Boolean);
       const tag = sp === X.SP_SNAP ? "snapshot knob" : sp === X.SP_RAND ? "random knob"
-        : [k.push === X.PUSH_SWAP ? "push: swap" : k.push === X.PUSH_ANCHOR ? "push: anchor" : "",
+        : [k.accel >= X.ACC_STEPS ? `${k.accel - X.ACC_STEPS + 2} steps` : "",
+          k.push === X.PUSH_SWAP ? "push: swap" : k.push === X.PUSH_ANCHOR ? "push: anchor" : k.push === X.PUSH_NEXT ? "push: next" : "",
           out.length ? "not in " + out.join(" / ") : ""].filter(Boolean).join(" · ") || " ";
       const on = bulk ? S.multi.has(e) : e === S.sel;
       return h("button", { class: "cell" + (on ? " sel" : "") + (bulk && e === S.sel ? " focus" : ""), "data-e": e,
@@ -1438,7 +1443,11 @@ globalThis.E1 = (() => {
       ...(k.special ? specialBox(k) : [
         row(field("Push", sel(N.push.map((t, i) => [i, t]), k.push, (v) => { k.push = v; changed(); renderControl(); })),
           field("Encoder mode", sel(accelOpts(true),
-            k.accel, (v) => { k.accel = v; changed(); }))),
+            k.accel, (v) => { k.accel = v; changed(); renderControl(); }))),
+        k.accel >= X.ACC_STEPS || k.push === X.PUSH_NEXT ? h("div", { class: "hint" }, k.accel >= X.ACC_STEPS
+          ? `Steps: ${k.accel - X.ACC_STEPS + 2} states spread over each dest's min–max; ${X.STEP_TURN} encoder steps a state; the ring lights the state's part. ` +
+            "Display “On / Off” or Custom (e.g. 1–N, no decimals) shows the state. Push “Next state” steps through them (wraps)."
+          : "Next state: without Steps, push toggles min ↔ max.") : null,
         h("div", { class: "field" }, h("label", {}, "Takes part in"),
           chk(" Snapshots", !(k.flags & X.CF_NO_SNAP), (v) => { setIn(k, X.CF_NO_SNAP, v); changed(); }),
           chk(" Random", !(k.flags & X.CF_NO_RANDOM), (v) => { setIn(k, X.CF_NO_RANDOM, v); changed(); }),
@@ -1466,7 +1475,7 @@ globalThis.E1 = (() => {
   function specialBox(k) {
     const snap = k.special === X.SP_SNAP;
     return [
-      field("Encoder mode", sel(accelOpts(true),
+      field("Encoder mode", sel(accelOpts(true, false),
         k.accel, (v) => { k.accel = v; changed(); })),
       h("div", { class: "hint" }, snap
         ? "Sends no MIDI. Turn: morphs the page's knobs from snapshot A (0 %) to B (100 %). Hold + turn left / right, " +
@@ -1741,9 +1750,9 @@ globalThis.E1 = (() => {
       h("div", { class: "hint" }, `Knobs ${sl.map((s) => s.e + 1).join(", ")}. Ctrl+click adds or drops one, Shift+click a run, Esc: back to one. Ctrl+Z undoes.`),
       field("Colour", h("div", { class: "colrow" }, col, sw)),
       schemeBox(sl),
-      row(field("Push", msel(N.push.map((t, i) => [i, t]), ks.map((k) => k.push), (v) => bulkApply("push", () => ks.forEach((k) => { if (!k.special || v !== X.PUSH_SWAP) k.push = v; })))),
+      row(field("Push", msel(N.push.map((t, i) => [i, t]), ks.map((k) => k.push), (v) => bulkApply("push", () => ks.forEach((k) => { if (!k.special || (v !== X.PUSH_SWAP && v !== X.PUSH_NEXT)) k.push = v; })))),
         field("Encoder mode", msel(accelOpts(true),
-          ks.map((k) => k.accel), (v) => bulkApply("encoder mode", () => ks.forEach((k) => { k.accel = v; }))))),
+          ks.map((k) => k.accel), (v) => bulkApply("encoder mode", () => ks.forEach((k) => { if (!k.special || v < X.ACC_STEPS) k.accel = v; }))))),
       h("div", { class: "field" }, h("label", {}, "Takes part in"),
         mchk(" Snapshots", ks.map((k) => !(k.flags & X.CF_NO_SNAP)),
           (v) => bulkApply("snapshots", () => ks.forEach((k) => setIn(k, X.CF_NO_SNAP, v)))),
