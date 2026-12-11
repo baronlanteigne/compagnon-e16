@@ -1,5 +1,5 @@
 /* compagnon MCP: the editor link. The server listens on ws://127.0.0.1:<port>;
- * the editor (Agent (MCP)… → Let the agent use this editor) connects. Then
+ * the editor (Agent (MCP)… → Link this editor) connects. Then
  * the session's scene is the editor's: the editor sends it on every change,
  * the session sends its edits back, and Read / Send are the editor's own.
  *

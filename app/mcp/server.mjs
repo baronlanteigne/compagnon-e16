@@ -14,7 +14,7 @@ const S = new Session();
 const X = S.X;
 const server = new McpServer({ name: "compagnon", version: "0.3.0" }, {
   instructions: "These tools edit the scene open in the compagnon editor (a web page). The user turns the link on in the editor: " +
-    "Agent (MCP)… → Let the agent use this editor. Edits show there as they happen (the user can undo them with Ctrl+Z), and the user's " +
+    "Agent (MCP)… → Link this editor. Edits show there as they happen (the user can undo them with Ctrl+Z), and the user's " +
     "edits there show here. scene_read / scene_send are the editor's Read from E16 / Send to E16 buttons. editor_status says whether " +
     "the editor is linked and which page and knob it shows; if it isn't linked, ask the user to turn the link on.",
 });

@@ -1,21 +1,12 @@
 # compagnon MCP server
 
-Lets an AI agent (Claude Code, Claude Desktop, any MCP client) edit the scene open in the compagnon editor: read it, change pages and knobs, check for CC clashes, and press the editor's **Read from E16** / **Send to E16**. It runs on your computer; the editor links to it.
+Lets an AI agent (Claude Code, Claude Desktop) edit the scene open in the compagnon editor.
 
-The editor's **Agent (MCP)…** button writes these commands with your folder filled in.
+Setup, once per computer:
+1. Install [Node.js](https://nodejs.org).
+2. In the editor, **Agent (MCP)…** → copy the command for your system and run it. It installs this server in `~/compagnon-mcp` and adds it to Claude Code; for Claude Desktop, paste the last line it prints into Settings → Developer → Edit Config, inside `"mcpServers"`. Run it again to update.
+3. Start a new agent session, tick **Link this editor**, and ask, e.g. "with compagnon, check the scene for CC clashes".
 
-1. Node.js 20 or newer (`node -v`).
-2. In this folder: `npm ci`
-3. Register it:
-   - Claude Code: `claude mcp add -s user compagnon node "<this folder>/server.mjs"`
-   - Claude Desktop: Settings → Developer → Edit Config, then add
-     `"compagnon": { "command": "node", "args": ["<this folder>/server.mjs"] }` under `"mcpServers"`.
-4. In the editor: **Agent (MCP)…** → tick *Let the agent use this editor*. Then in a new agent session: "with compagnon, check the scene for CC clashes".
-
-Notes:
-- The agent's edits show in the editor as it makes them (Ctrl+Z undoes them); yours reach the agent. Last change wins, so don't both edit the same knob at once. One editor tab at a time.
-- The server listens on `ws://127.0.0.1:8717` (`COMPAGNON_LINK_PORT` to change it). It accepts the online editor, a local copy and `localhost` pages (`COMPAGNON_LINK_ORIGINS`: more, comma-separated). From the online editor, Chrome asks once to let the page reach apps on this computer.
-- Update: run the install again; it replaces these files.
-- `compagnon-editor.html` here is the editor the server takes its scene codec from: keep it next to `server.mjs`.
+Ctrl+Z in the editor undoes the agent's changes. Keep `compagnon-editor.html` next to `server.mjs`: the server reads the scene format from it.
 
 GPL-3.0 (LICENSE). Source: https://github.com/baronlanteigne/compagnon-e16

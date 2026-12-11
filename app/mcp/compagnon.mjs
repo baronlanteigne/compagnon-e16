@@ -336,7 +336,7 @@ export function diff(X, a, b) {
 
 /* ---- the session: the linked editor's scene ---- */
 
-export const NOT_LINKED = "the editor isn't linked: open the compagnon editor, then Agent (MCP)… → tick “Let the agent use this editor”";
+export const NOT_LINKED = "the editor isn't linked: open the compagnon editor, then Agent (MCP)… → tick “Link this editor”";
 
 export class Session {
   constructor(X = loadE1()) {

@@ -130,14 +130,15 @@ dialog#mcpDlg { background: var(--panel); color: var(--fg); border: 1px solid va
 dialog#mcpDlg::backdrop { background: rgba(0, 0, 0, .55); }
 #mcpDlg .top { display: flex; align-items: center; gap: 10px; }
 #mcpDlg h2 { font-size: 15px; margin: 0; flex: 1; }
-#mcpDlg h3 { font-size: 13px; margin: 14px 0 5px; }
 #mcpDlg p, #mcpDlg li { font-size: 12.5px; margin: 4px 0; }
 #mcpDlg .muted { color: var(--muted); }
 #mcpDlg a { color: var(--acc); }
-#mcpDlg ul { margin: 4px 0; padding-left: 18px; }
-#mcpDlg .opts { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-#mcpDlg .opts label { color: var(--muted); display: flex; align-items: center; gap: 6px; font-size: 12px; }
-#mcpDlg .opts input[type=text] { width: 300px; font-family: var(--mono); font-size: 12px; }
+#mcpDlg ol { margin: 6px 0 0; padding-left: 20px; }
+#mcpDlg ol > li { margin: 8px 0; }
+#mcpDlg .opts { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+#mcpDlg .opts label { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+#mcpDlg summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+#mcpDlg li .seg { margin-left: 6px; vertical-align: middle; }
 #mcpDlg .seg { display: inline-flex; }
 #mcpDlg .seg button { border-radius: 0; padding: 3px 10px; }
 #mcpDlg .seg button:first-child { border-radius: 6px 0 0 6px; }
@@ -147,7 +148,6 @@ dialog#mcpDlg::backdrop { background: rgba(0, 0, 0, .55); }
 #mcpDlg .cmd pre { flex: 1; margin: 0; font-family: var(--mono); font-size: 11.5px; background: var(--bg); border: 1px solid var(--edge);
   border-radius: 6px; padding: 7px 9px; white-space: pre-wrap; word-break: break-all; user-select: all; }
 #mcpDlg .cmd button { flex: none; width: 64px; }
-#mcpDlg .opts input.port { width: 70px; font-family: var(--mono); font-size: 12px; }
 #mcpDlg .lstate { font-size: 12px; color: var(--muted); }
 #mcpDlg .lstate.linked { color: var(--ok); }
 #mcpDlg .lstate.refused, #mcpDlg .lstate.blocked { color: var(--warn); }
@@ -187,7 +187,7 @@ footer .keys { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
   <button id="revertBtn" title="Back to the scene on the E16">Revert</button>
   <button id="newBtn" title="A blank scene">New</button>
   <span class="sep"></span>
-  <button id="mcpBtn" title="Let an AI agent (Claude Code, Claude Desktop…) edit the scene in this editor: link it, and how to set it up">Agent (MCP)…</button>
+  <button id="mcpBtn" title="Let an AI agent (Claude Code, Claude Desktop) edit the scene in this editor">Agent (MCP)…</button>
   <input type="file" id="fileIn" hidden>
 </nav>
 <dialog id="mcpDlg"></dialog>
@@ -1032,7 +1032,7 @@ globalThis.E1 = (() => {
     busy: false, hello: null, dev: null,
   };
   /* the Agent link (app/mcp's server on this computer, over a local WebSocket): see linkOpen */
-  const LINK_PORT = 8717;
+  const LINK_PORT = 8717; /* app/mcp/link.mjs; e16ctl.mcp.port in localStorage overrides it (tests) */
   const link = { on: ls.get("mcp.link", "0") === "1", port: Number(ls.get("mcp.port", LINK_PORT)) || LINK_PORT,
     ws: null, state: "off", sent: null, sentBase: null, status: "", timer: 0, statusTimer: 0, fails: 0 };
   /* drafts from an older editor are an older format: convert (format 3
@@ -1929,9 +1929,10 @@ globalThis.E1 = (() => {
   };
   $("newBtn").onclick = () => { if (okToReplace()) replaceScene(X.defaultScene(), "blank scene"); };
 
-  /* ---- Agent (MCP): commands that install app/mcp's server on this
-   * computer, from compagnon-mcp.zip (the Pages build makes it, with a copy
-   * of this page for the codec), with the folder the user picks. ---- */
+  /* ---- Agent (MCP): the link switch, and one command that installs
+   * app/mcp's server (compagnon-mcp.zip, made by the Pages build with a copy
+   * of this page for the codec) in ~/compagnon-mcp and adds it to Claude
+   * Code; it prints Claude Desktop's config line with the real path. ---- */
   const MCP_ZIP = /\.github\.io$/.test(location.hostname) ? new URL("compagnon-mcp.zip", location.href).href
     : "https://baronlanteigne.github.io/compagnon-e16/compagnon-mcp.zip";
   const MCP_OS = { win: "Windows", mac: "macOS", linux: "Linux" };
@@ -1939,20 +1940,16 @@ globalThis.E1 = (() => {
     const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
     return /win/i.test(p) ? "win" : /mac/i.test(p) ? "mac" : "linux";
   }
-  const mcpDirDefault = (os) => (os === "win" ? "$HOME\\compagnon-mcp" : "$HOME/compagnon-mcp");
-  function mcpCmds(os, dir) {
-    const win = os === "win", sep = win ? "\\" : "/";
-    dir = dir.trim().replace(/[\\/]+$/, "") || mcpDirDefault(os);
-    if (dir.startsWith("~")) dir = "$HOME" + dir.slice(1); /* ~ doesn't expand inside quotes */
-    const srv = dir + sep + "server.mjs";
-    const install = win
-      ? `$d = "${dir}"; $z = "$env:TEMP\\compagnon-mcp.zip"; Invoke-WebRequest "${MCP_ZIP}" -OutFile $z -UseBasicParsing; ` +
-        `Expand-Archive $z $d -Force; npm.cmd ci --prefix $d --no-fund --no-audit; "server: " + (Join-Path (Resolve-Path $d) server.mjs)`
-      : `d="${dir}"; curl -fsSL "${MCP_ZIP}" -o /tmp/compagnon-mcp.zip && mkdir -p "$d" && unzip -oq /tmp/compagnon-mcp.zip -d "$d" && ` +
-        `npm ci --prefix "$d" --no-fund --no-audit && echo "server: $(cd "$d" && pwd)/server.mjs"`;
-    const full = /\$|%/.test(srv) ? "<the full path step 2 printed>" : srv;
-    const desktop = `"compagnon": { "command": "node", "args": [${JSON.stringify(full)}] }`;
-    return { install, code: `claude mcp add -s user compagnon node "${srv}"`, desktop, dir };
+  function mcpInstall(os) {
+    return os === "win"
+      ? `$d = "$HOME\\compagnon-mcp"; $z = "$env:TEMP\\compagnon-mcp.zip"; Invoke-WebRequest "${MCP_ZIP}" -OutFile $z -UseBasicParsing; ` +
+        `Expand-Archive $z $d -Force; npm.cmd ci --prefix $d --no-fund --no-audit; $s = "$d\\server.mjs"; ` +
+        `if (Get-Command claude -ErrorAction SilentlyContinue) { claude mcp remove -s user compagnon 2>$null | Out-Null; claude mcp add -s user compagnon node $s }; ` +
+        `'Claude Desktop: "compagnon": ' + (@{ command = "node"; args = @($s) } | ConvertTo-Json -Compress)`
+      : `d="$HOME/compagnon-mcp"; curl -fsSL "${MCP_ZIP}" -o /tmp/compagnon-mcp.zip && mkdir -p "$d" && unzip -oq /tmp/compagnon-mcp.zip -d "$d" && ` +
+        `npm ci --prefix "$d" --no-fund --no-audit && s="$d/server.mjs" && { if command -v claude >/dev/null; then ` +
+        `claude mcp remove -s user compagnon >/dev/null 2>&1; claude mcp add -s user compagnon node "$s"; fi; ` +
+        `echo "Claude Desktop: \\"compagnon\\": {\\"command\\":\\"node\\",\\"args\\":[\\"$s\\"]}"; }`;
   }
   function cmdBox(text) {
     const b = h("button", { class: "small" }, "Copy");
@@ -1962,57 +1959,27 @@ globalThis.E1 = (() => {
     return h("div", { class: "cmd" }, h("pre", {}, text), b);
   }
   function renderMcp() {
-    const os = ls.get("mcp.os", guessOs()), dir = ls.get("mcp.dir." + os, mcpDirDefault(os));
-    const linkChk = h("input", { type: "checkbox" });
-    linkChk.checked = link.on;
-    linkChk.onchange = () => linkSet(linkChk.checked);
-    const linkPort = h("input", { type: "number", class: "port", min: 1024, max: 65535, value: link.port });
-    linkPort.onchange = () => {
-      const p = Math.round(Number(linkPort.value));
-      if (p >= 1024 && p <= 65535 && p !== link.port) { link.port = p; ls.set("mcp.port", p === LINK_PORT ? null : String(p)); if (link.on) linkSet(true); }
-      else linkPort.value = link.port;
-    };
-    const c = mcpCmds(os, dir), shell = os === "win" ? "PowerShell" : "Terminal";
-    const dirIn = h("input", { type: "text", spellcheck: "false", value: dir });
-    dirIn.onchange = () => { ls.set("mcp.dir." + os, dirIn.value.trim() || null); renderMcp(); };
-    const dlg = $("mcpDlg");
+    const os = ls.get("mcp.os", guessOs()), dlg = $("mcpDlg");
+    const chk = h("input", { type: "checkbox" });
+    chk.checked = link.on;
+    chk.onchange = () => linkSet(chk.checked);
+    const setup = h("details", {}, h("summary", {}, "Set up, once per computer"),
+      h("ol", {},
+        h("li", {}, "Install ", h("a", { href: "https://nodejs.org", target: "_blank", rel: "noopener" }, "Node.js"), "."),
+        h("li", {}, `Run this in ${os === "win" ? "PowerShell" : "Terminal"} `,
+          h("span", { class: "seg" }, Object.entries(MCP_OS).map(([k, t]) =>
+            h("button", { class: "small" + (k === os ? " on" : ""), onclick: () => { ls.set("mcp.os", k); renderMcp(); } }, t))),
+          cmdBox(mcpInstall(os)),
+          h("div", { class: "muted" }, "It installs the agent's server and adds it to Claude Code. For Claude Desktop, paste the last line it prints " +
+            "into Settings → Developer → Edit Config, inside \"mcpServers\". Run it again to update.")),
+        h("li", {}, "Start a new agent session, tick ", h("b", {}, "Link this editor"), " and ask, e.g. “with compagnon, check the scene for CC clashes”.")));
+    setup.open = link.state !== "linked";
     dlg.replaceChildren(
-      h("div", { class: "top" }, h("h2", {}, "Agent control (MCP)"),
+      h("div", { class: "top" }, h("h2", {}, "Agent (MCP)"),
         h("button", { class: "small", title: "Close (Esc)", onclick: () => dlg.close() }, "✕")),
-      h("p", { class: "muted" }, "An MCP server lets an AI agent (Claude Code, Claude Desktop, …) use this editor: read, edit and check the scene shown here, " +
-        "and Read / Send it like the buttons. The server runs on your computer; this page links to it."),
-      h("h3", {}, "Link this editor"),
-      h("div", { class: "opts" },
-        h("label", {}, linkChk, "Let the agent use this editor"),
-        h("label", {}, "Port", linkPort),
-        h("span", { class: "lstate " + link.state }, linkText())),
-      h("p", { class: "muted" }, "On: the agent's edits show here as it makes them (Ctrl+Z undoes them), and your edits reach the agent. " +
-        "It needs the MCP server running: an agent session that has it (set up below). Chrome may ask once to let this page reach apps on this computer."),
-      h("h3", {}, "Setup"),
-      h("p", { class: "muted" }, "Once per computer. The commands depend on your system and the folder."),
-      h("div", { class: "opts" },
-        h("label", {}, "System", h("span", { class: "seg" }, Object.entries(MCP_OS).map(([k, t]) =>
-          h("button", { class: k === os ? "on" : "", onclick: () => { ls.set("mcp.os", k); renderMcp(); } }, t)))),
-        h("label", {}, "Folder", dirIn)),
-      h("h3", {}, "1 · Node.js 20 or newer"),
-      h("p", {}, "From ", h("a", { href: "https://nodejs.org", target: "_blank", rel: "noopener" }, "nodejs.org"), ". Check in " + shell + ": ", h("code", {}, "node -v")),
-      h("h3", {}, "2 · Install, in " + shell),
-      cmdBox(c.install),
-      h("p", { class: "muted" }, "Downloads the server into the folder and installs what it needs. Run it again to update. It prints the server's full path."),
-      h("h3", {}, "3 · Register it"),
-      h("p", {}, "Claude Code, in every project (once; skip when updating):"),
-      cmdBox(c.code),
-      h("p", {}, "Claude Desktop: Settings → Developer → Edit Config, and put this inside ", h("code", {}, "\"mcpServers\": { }"), ":"),
-      cmdBox(c.desktop),
-      h("h3", {}, "4 · Use it"),
-      h("p", {}, "Turn on ", h("b", {}, "Link this editor"), " above, start a new agent session and ask, e.g. “with compagnon, check the scene for CC clashes and fix them”. " +
-        "The agent sees the page and knob you have selected here."),
-      h("h3", {}, "Good to know"),
-      h("ul", {},
-        h("li", {}, "You and the agent edit the same scene: the last change wins, so don't both edit the same knob at once."),
-        h("li", {}, "One editor tab at a time. The agent reaches the E16 only through this page's Read and Send."),
-        h("li", {}, "By hand: ", h("a", { href: MCP_ZIP }, "compagnon-mcp.zip"), " (a README inside). Source: ",
-          h("a", { href: "https://github.com/baronlanteigne/compagnon-e16/tree/main/app/mcp", target: "_blank", rel: "noopener" }, "app/mcp"), ".")));
+      h("p", { class: "muted" }, "Lets an AI agent (Claude Code, Claude Desktop) edit the scene in this editor. Ctrl+Z undoes its changes."),
+      h("div", { class: "opts" }, h("label", {}, chk, "Link this editor"), h("span", { class: "lstate " + link.state }, linkText())),
+      setup);
     return dlg;
   }
   $("mcpBtn").onclick = () => renderMcp().showModal();
@@ -2186,10 +2153,10 @@ globalThis.E1 = (() => {
   function linkUp() { return !!(link.ws && link.ws.readyState === 1); }
   function linkSend(m) { if (linkUp()) link.ws.send(JSON.stringify(m)); }
   function linkText() {
-    return { off: "off", waiting: "waiting for the MCP server (start an agent session that has it)",
-      linked: "linked", refused: "another editor tab is linked",
-      blocked: "blocked by the browser: allow this site to reach apps on this computer (Local network access, in the site settings: the icon left of the address bar)",
-    }[link.state] || link.state;
+    const t = { off: "", waiting: "waiting for the agent (set up below, then start an agent session)",
+      linked: "● linked", refused: "another editor tab is linked",
+      blocked: "blocked by Chrome: allow “Local network access” for this site (the icon left of the address bar)" };
+    return link.state in t ? t[link.state] : link.state;
   }
   function linkState(st) {
     if (st === link.state) return;
@@ -2197,7 +2164,11 @@ globalThis.E1 = (() => {
     const b = $("mcpBtn");
     b.textContent = st === "linked" ? "Agent ● linked" : "Agent (MCP)…";
     b.classList.toggle("linked", st === "linked");
-    if ($("mcpDlg").open) { const l = $("mcpDlg").querySelector(".lstate"); if (l) { l.className = "lstate " + st; l.textContent = linkText(); } }
+    if ($("mcpDlg").open) {
+      const l = $("mcpDlg").querySelector(".lstate");
+      if (l) { l.className = "lstate " + st; l.textContent = linkText(); }
+      if (st === "linked") { const d = $("mcpDlg").querySelector("details"); if (d) d.open = false; }
+    }
   }
   function linkSet(on) {
     link.on = on;

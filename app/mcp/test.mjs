@@ -217,7 +217,7 @@ const tools = (await client.listTools()).tools.map((t) => t.name);
 ok(tools.length === 13 && ["editor_status", "controls_set", "scene_send", "scene_check"].every((t) => tools.includes(t)) &&
   !tools.some((t) => t.startsWith("e16_")), `tools (${tools.length}): the editor's only`);
 const st0 = await call("editor_status");
-ok(st0.linked === false && /Let the agent use this editor/.test(st0.how), "server: not linked, says how");
+ok(st0.linked === false && /Link this editor/.test(st0.how), "server: not linked, says how");
 ok(/isn't linked/.test((await call("controls_set", { items: [{ page: 1, knob: 1, label: "x" }] })).error || ""), "server: edits need the editor");
 ok(/isn't linked/.test((await call("scene_get")).error || ""), "server: reads need the editor");
 let E4 = null;
