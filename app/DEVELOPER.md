@@ -32,7 +32,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 ## Build
 
 - Host tests: `pwsh app/test/run_tests.ps1`
-- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~48 KB; data + bss 63496 of 65280 B CCM, 1784 B left) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
+- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~49 KB, code limit ~88 KB; data + bss 63504 of 65280 B CCM, 1776 B left) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
 - Renamed from e16ctl (Dec 8): once, in Disk mode, rename the folder `/apps/e16ctl` to `/apps/compagnon` (scenes, presets, A / B, preset names) and delete `/apps/e16ctl.e16app`. Otherwise Compagnon starts on the built-in scene; nothing is lost, the old folder stays.
 
 ## Gestures
