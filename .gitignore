@@ -6,6 +6,9 @@
 /.claude/
 /WORKSPACE.md
 desktop.ini
+# TouchDesigner's numbered saves and backups
+/TouchDesigner/Backup/
+/TouchDesigner/*.[0-9]*.toe
 # builds
 /app/build*/
 __pycache__/

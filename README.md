@@ -6,6 +6,18 @@ An unofficial app for the OXI E16, running on Charles Vestal's [e16-launcher](ht
 
 **[Intro video](https://youtu.be/AlvLZmCna_U)** · **[Online editor](https://baronlanteigne.github.io/compagnon-e16/)** · **[Download](https://github.com/baronlanteigne/compagnon-e16/releases/latest)** · GPL-3.0
 
+## Over the stock firmware
+
+- **Any colour per knob**: full RGB, so orange works (stock's palette has none), plus greys and dim shades; black = off.
+- **Fine 1 / 2 / 3** encoder modes: turned slowly, one value per step at full 14-bit resolution; spun, fast.
+- **Steps 2–16**: a knob snaps to 2–16 states (2 = an on / off switch); push = next state.
+- **Push sends a CC**: momentary or toggle, with its own CC, channel and ports.
+- **Everything by MIDI CC**: snapshots, morph (relative or absolute), Random, presets, looper. The E16 shows what you trigger. Hold Snapshot / Random from outside to pick their knobs.
+- **Preset names** from TouchDesigner or SysEx.
+- **Web editor** instead of the OXI App: bulk edit, Renumber CCs, colour schemes, imports stock `.oxie16` scenes.
+- **AI agent** (MCP) edits the scene in the editor.
+- Page / status SysEx can be turned off; ouroboros screensaver.
+
 ## Install
 
 1. Install the launcher: [E16 Launcher Installer](https://charlesvestal.github.io/e16-sdk-examples/).
