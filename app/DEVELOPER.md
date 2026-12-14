@@ -17,7 +17,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 | `src/core/clock.*` | MIDI clock after Swell: 480 ppqn, internal BPM `40–300` phase-continuous, external F8 (last 500 ms) wins, FA/FB/FC/F2 |
 | `src/core/loop.*` | looper: 32 tracks (one per control + dest), 20 KB own pool + the file buffer lent (281 × 64 samples, ~359 s), No Sync / Free / Fixed, smoothing; design in `spec/looper.md` |
 | `src/core/store.*` | scene blob (15584 B, format 5; formats 1–4 converted on load: CC14 pairs made standard, bipolar anchors to the middle, phase 6 defaults, no short labels) + file (`E1SC` header, seq, CRC-32); safe-save pair |
-| `src/core/perf.*` | phase 6: snapshot A/B + morph per page, Random (amount, glide), members, preset image, `snaps.bin` / `presetNN.bin` files; design in `spec/phase6.md` |
+| `src/core/perf.*` | phase 6: snapshot A/B + morph per page, Random (amount, glide), anchor ramps (8 at once), members, preset image, `snaps.bin` / `presetNN.bin` files; design in `spec/phase6.md` |
 | `src/core/sxq.*` | outgoing SysEx queue: one 384 B ring of whole messages (port, length, bytes), never split; full = dropped + counted |
 | `src/core/menu.*` | editing on the E16 (stock's Edit menu): lists for the knob / a dest / the page / the scene + a text screen; edits by the editor's rules (type change rescales, LSB follows MSB, one special a page, free CC for a new CC push, Clear = `e1_control_default`), scene always valid (fuzzed in `core_test`); `e1_palette` = the editor's `LED_PALETTE` (69, checked by the codec test) |
 | `src/core/editor.*` | editor protocol: HELLO `40` / READ `41` / WRITE `42` / COMMIT `43`, 128-B chunks, 7-in-8 packed |
@@ -41,7 +41,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 | Gesture | Does |
 | --- | --- |
 | turn | control on current page |
-| tap knob | push action (swap Dest 1/2, anchor, or Next state: a Steps knob's next, wrapping; else min ↔ max), on release |
+| tap knob | push action (swap Dest 1/2, anchor — ramped back if the knob's Ramp or the page's Anchor ramp `0–5 s` is set, a turn stops it —, or Next state: a Steps knob's next, wrapping; else min ↔ max), on release |
 | press knob | **CC momentary** / **CC toggle** push: the push's own CC (own channel + ports; stored in Dest 1's 3 reserved blob bytes, packed `push_route` in RAM), 127 at press and 0 at release / 127 and 0 in turn, at press; OLED flashes `CC n on/off`; not with Shift, a special knob held or another view; the looper doesn't take its tap (turn to record it); toggle state in `active[]` (unused: Swap only) |
 | tap Shift | pages view: knobs 1–12 = page, 16 = back |
 | hold a knob + tap Shift | **Edit menu** for that knob (control view): knob 1 turn = cursor / value (Shift held: 1/16 of the range a step), tap = open `>` / run (Copy, Paste, Clear, Learn) / start-end a change; Shift tap = back, from the top = leave + save if changed. Label / unit / titles: knob n = character n (label: 11–15 = the grid's short label). Learn = next CC in sets channel + CC. Rings: knob 1 white, the knob edited in its colour. STATE's `edits` counts these → the editor offers Read |

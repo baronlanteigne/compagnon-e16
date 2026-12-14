@@ -143,6 +143,12 @@ static int dump(const char *dir)
     p6.ctl[5].push = E1_PUSH_CC_MOM;
     p6.ctl[5].push_cc = 127;
     p6.ctl[5].push_route = E1_ROUTE(16, 0);
+    p6.page[2].anc_ramp = 7;                            /* anchor ramps (Dec 13) */
+    p6.page[11].anc_ramp = E1_RAMP_MAX;
+    p6.ctl[6].push = E1_PUSH_ANCHOR;
+    p6.ctl[6].dest[0].ramp = 1;                         /* its own: 0 s */
+    p6.ctl[7].push = E1_PUSH_ANCHOR;
+    p6.ctl[7].dest[0].ramp = E1_RAMP_MAX + 1;           /* 5 s */
     if (e1_scene_sanitize(&p6)) {
         fprintf(stderr, "blobdump: phase 6 scene not clean\n");
         bad = 1;

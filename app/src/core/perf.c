@@ -62,11 +62,78 @@ static int amount_of_pos(uint16_t pos)
     return 1 + (int)(((uint32_t)pos * (E1_RND_AMT_MAX - 1u) + E1_VMAX / 2u) / E1_VMAX);
 }
 
+/* ---- anchor ramps ---- */
+
+static void ramp_drop(e1_perf_t *P, int c)
+{
+    for (int i = 0; i < E1_RAMPS; i++)
+        if ((P->r_mask >> i & 1u) && P->ramp[i].ctl == c)
+            P->r_mask &= (uint8_t)~(1u << i);
+}
+
+int e1_anchor_ramping(const e1_perf_t *P, int c)
+{
+    for (int i = 0; i < E1_RAMPS; i++)
+        if ((P->r_mask >> i & 1u) && P->ramp[i].ctl == c)
+            return 1;
+    return 0;
+}
+
+int e1_anchor_ramp(e1_perf_t *P, int c)
+{
+    const e1_scene_t *s = P->ctl->scene;
+    if (c < 0 || c >= E1_CONTROLS || s->ctl[c].push != E1_PUSH_ANCHOR)
+        return 0;
+    const e1_dest_t *x = &s->ctl[c].dest[0];
+    uint32_t ms = E1_KNOB_RAMP(s, c);
+    uint16_t from = P->ctl->pos[c * 2], to = e1_out_to_pos(x, x->anchor);
+    e1_perf_touched(P, c, 0); /* out of Random's glide, and of a ramp under way */
+    if (!ms || from == to)
+        return 0;
+    int at = 0;
+    for (int i = 0; i < E1_RAMPS; i++) { /* a free one, else the oldest */
+        if (!(P->r_mask >> i & 1u)) {
+            at = i;
+            break;
+        }
+        if (P->now_ms - P->ramp[i].t0 > P->now_ms - P->ramp[at].t0)
+            at = i;
+    }
+    e1_ramp_t *r = &P->ramp[at];
+    if (P->r_mask >> at & 1u) /* the oldest, bumped: it lands on its anchor now */
+        e1_ctl_set_pos(P->ctl, r->ctl, 0, r->to);
+    r->ctl = (uint16_t)c;
+    r->from = from;
+    r->to = to;
+    r->ms = (uint16_t)ms;
+    r->t0 = P->now_ms;
+    P->r_mask |= (uint8_t)(1u << at);
+    return 1;
+}
+
+static uint32_t ramp_step(e1_perf_t *P)
+{
+    uint32_t ev = 0;
+    for (int i = 0; i < E1_RAMPS; i++) {
+        if (!(P->r_mask >> i & 1u))
+            continue;
+        const e1_ramp_t *r = &P->ramp[i];
+        uint32_t el = P->now_ms - r->t0;
+        int32_t a = r->from, b = r->to;
+        int32_t v = el >= r->ms ? b : a + (int32_t)((int64_t)(b - a) * el / r->ms);
+        ev |= e1_ctl_set_pos(P->ctl, r->ctl, 0, (uint16_t)v);
+        if (el >= r->ms)
+            P->r_mask &= (uint8_t)~(1u << i);
+    }
+    return ev;
+}
+
 void e1_perf_remap(e1_perf_t *P)
 {
     const e1_scene_t *s = P->ctl->scene;
     P->g_page = -1;
     P->g_mask = 0;
+    P->r_mask = 0;
     for (int pg = 0; pg < E1_PAGES; pg++) {
         int k = e1_perf_special(s, pg, E1_KIND_SNAP);
         if (k >= 0) /* a new Snapshot knob takes the page's morph position */
@@ -96,6 +163,7 @@ static uint32_t morph_apply(e1_perf_t *P, int pg)
         int c = pg * E1_ENCODERS + e;
         if (!e1_perf_member(s, c, E1_KIND_SNAP))
             continue;
+        ramp_drop(P, c);
         for (int d = 0; d <= is_swap(s, c); d++) {
             int slot = c * 2 + d;
             int32_t a = P->snaps.ab[0][slot], b = P->snaps.ab[1][slot];
@@ -220,6 +288,7 @@ uint32_t e1_rand_fire(e1_perf_t *P, int page)
         int c = page * E1_ENCODERS + e;
         if (!e1_perf_member(s, c, E1_KIND_RAND))
             continue;
+        ramp_drop(P, c);
         for (int d = 0; d <= is_swap(s, c); d++) {
             int i = e * 2 + d;
             uint16_t from = P->ctl->pos[c * 2 + d], to = rand_target(P, from, pct);
@@ -274,6 +343,7 @@ void e1_rand_glide(e1_perf_t *P, int page, int tenths)
 
 void e1_perf_touched(e1_perf_t *P, int ctl, int d)
 {
+    ramp_drop(P, ctl);
     if (P->g_page < 0 || ctl / E1_ENCODERS != P->g_page)
         return;
     int i = (ctl % E1_ENCODERS) * 2 + (is_swap(P->ctl->scene, ctl) ? (d & 1) : 0);
@@ -336,7 +406,7 @@ uint32_t e1_perf_service(e1_perf_t *P, uint32_t now_ms)
             }
         }
     }
-    return ev | glide_step(P, 0);
+    return ev | glide_step(P, 0) | ramp_step(P);
 }
 
 /* ---- presets ---- */
@@ -351,8 +421,9 @@ uint32_t e1_preset_apply(e1_perf_t *P, const uint16_t *pos, int transmit)
 {
     const e1_scene_t *s = P->ctl->scene;
     uint32_t ev = 0;
-    P->g_page = -1; /* a glide under way stops where it is */
+    P->g_page = -1; /* a glide or ramp under way stops where it is */
     P->g_mask = 0;
+    P->r_mask = 0;
     for (int c = 0; c < E1_CONTROLS; c++) {
         if (s->ctl[c].special != E1_SP_NONE)
             continue; /* morph position and amount stay */

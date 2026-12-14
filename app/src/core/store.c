@@ -130,6 +130,7 @@ static void encode_head(const e1_scene_t *s, uint8_t *blob)
         p[11] = s->page[pg].ports;
         p[12] = s->page[pg].rnd_amt;
         p[13] = s->page[pg].rnd_glide;
+        p[14] = s->page[pg].anc_ramp;
     }
 }
 
@@ -143,6 +144,7 @@ static void encode_ctl(const e1_control_t *k, uint8_t *p)
     p[21] = k->push_cc; /* dest 1's reserved bytes */
     p[22] = E1_ROUTE_CH(k->push_route);
     p[23] = E1_ROUTE_PORTS(k->push_route);
+    p[45] = k->dest[0].ramp; /* dest 2's reserved bytes (Dec 13) */
     put_bytes(p + 48, k->label, E1_LABEL_LEN);
     put_bytes(p + 58, k->rgb, 3);
     p[61] = k->push;
@@ -241,6 +243,7 @@ int e1_store_decode(const uint8_t *blob, uint32_t len, uint32_t fmt, e1_scene_t 
         s->page[pg].ports = p[11];
         s->page[pg].rnd_amt = v4 && p[12] ? p[12] : (uint8_t)E1_RND_AMT_DEFAULT;
         s->page[pg].rnd_glide = v4 ? p[13] : 0;
+        s->page[pg].anc_ramp = v4 ? p[14] : 0; /* a reserved 0 before Dec 13 */
     }
     int fixed = 0; /* the CC push's route, out of range: fixed here (it's packed) */
     for (int c = 0; c < E1_CONTROLS; c++) {
@@ -252,6 +255,7 @@ int e1_store_decode(const uint8_t *blob, uint32_t len, uint32_t fmt, e1_scene_t 
             k->push_cc = p[21];
             k->push_route = E1_ROUTE(ch > 16 ? 0 : ch, pt > E1_PORT_ALL ? 0 : pt);
         }
+        uint8_t ramp = v1 ? 0 : p[45]; /* dest 2's reserved, 0 before Dec 13 */
         if (v1) {
             decode_dest_v1(&k->dest[0], p);
             decode_dest_v1(&k->dest[1], p + 14);
@@ -260,6 +264,7 @@ int e1_store_decode(const uint8_t *blob, uint32_t len, uint32_t fmt, e1_scene_t 
             decode_dest(&k->dest[0], p);
             decode_dest(&k->dest[1], p + E1_BLOB_DEST_SIZE);
         }
+        k->dest[0].ramp = ramp;
         get_bytes(k->label, p + 48, E1_LABEL_LEN);
         get_bytes(k->rgb, p + 58, 3);
         k->push = p[61];

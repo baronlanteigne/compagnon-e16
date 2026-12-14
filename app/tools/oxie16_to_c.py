@@ -65,7 +65,7 @@ def dest(a, where):
     else:
         if t != 0:
             notes.append('%s: turn type %d -> Off' % (where, t))
-        return '{E1_T_OFF, 0, 0, 0, 0, 0, 0, 127, 0, 0, 0, 0, 0, ""}'
+        return '{E1_T_OFF, 0, 0, 0, 0, 0, 0, 127, 0, 0, 0, 0, 0, "", 0}'
     clamp = lambda v: max(0, min(top, int(v)))
     ports = PORTS.get(a.get('output', 12), 0)
     disp = DISPLAY.get(a.get('display', 10), 0)
@@ -73,7 +73,7 @@ def dest(a, where):
     lo, hi, anchor = clamp(a.get('lower', 0)), clamp(a.get('upper', top)), clamp(a.get('defaultValue', 0))
     if bip and anchor == lo:
         anchor = (lo + hi + 1) // 2
-    return '{%s, %d, %d, %d, %d, %d, %d, %d, %d, %d, 0, 0, 0, ""}' % (
+    return '{%s, %d, %d, %d, %d, %d, %d, %d, %d, %d, 0, 0, 0, "", 0}' % (  # ramp 0: the page's
         typ, a.get('channel', 0), ports, num & 127, num2 & 127, disp, lo, hi, anchor, bip)
 
 
@@ -113,7 +113,7 @@ def main():
     pages = sc['pages']
     for p in range(12):
         pg = pages[p] if p < len(pages) else {}
-        w('        {%s, %d, %d, 100, 0},' % (c_str(pg.get('title', 'P.%d' % (p + 1))), pg.get('channel', p + 1) or 1,
+        w('        {%s, %d, %d, 100, 0, 0},' % (  # Random 100 %, no glide, no anchor rampc_str(pg.get('title', 'P.%d' % (p + 1))), pg.get('channel', p + 1) or 1,
                                             PORTS.get(pg.get('output', 0), 7) or 7))
     w('    },')
     w('    {')

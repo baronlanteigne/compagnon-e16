@@ -105,6 +105,7 @@ export function controlView(X, s, c) {
   }
   if (X.pushIsCc(k.push))
     v.pushCc = { cc: k.pushCc, channel: k.pushCh || "page", ports: k.pushPorts ? portsOut(k.pushPorts) : "page" };
+  if (k.push === X.PUSH_ANCHOR && k.special === X.SP_NONE) v.anchorRamp = k.ancRamp ? (k.ancRamp - 1) / 10 : "page";
   v.dest1 = destView(X, k.dest[0]);
   v.dest2 = destView(X, k.dest[1]);
   return v;
@@ -145,7 +146,7 @@ export function settingsView(s) {
 export const pageView = (X, s, p) => {
   const pg = s.pages[p];
   return { page: p + 1, title: pg.title, channel: pg.channel, ports: portsOut(pg.ports), randomAmount: pg.rndAmt,
-    randomGlide: pg.rndGlide / 10 };
+    randomGlide: pg.rndGlide / 10, anchorRamp: pg.ancRamp / 10 };
 };
 
 /* ---- edits ---- */
@@ -236,6 +237,9 @@ export function editControl(X, s, c, f) {
     if (q.channel !== undefined) k.pushCh = q.channel === "page" ? 0 : int(q.channel, 1, 16, what + ".pushCc.channel");
     if (q.ports !== undefined) k.pushPorts = portsIn(q.ports, what + ".pushCc.ports");
   }
+  if (f.anchorRamp !== undefined)
+    k.ancRamp = f.anchorRamp === "page" ? 0
+      : 1 + int(Math.round(Number(f.anchorRamp) * 10), 0, X.RAMP_MAX, what + ".anchorRamp (s x 10)");
   if (f.accel !== undefined) k.accel = enumIn(ACCELS, f.accel, what + ".accel");
   if (k.special !== X.SP_NONE && k.accel >= X.ACC_STEPS) {
     if (f.accel !== undefined) throw new Error(`${what}: a special knob can't have steps`);
@@ -257,6 +261,8 @@ export function editPage(X, s, p, f) {
     const t = Math.round(Number(f.randomGlide) * 10);
     pg.rndGlide = int(t, 0, X.RND_GLIDE_MAX, what + ".randomGlide (s x 10)");
   }
+  if (f.anchorRamp !== undefined)
+    pg.ancRamp = int(Math.round(Number(f.anchorRamp) * 10), 0, X.RAMP_MAX, what + ".anchorRamp (s x 10)");
 }
 
 const SCENE_RANGES = { pcChannel: [0, 16], txEntry: [0, 1], txPage: [0, 1], txPreset: [0, 1], bcastPorts: [0, 7],

@@ -230,7 +230,7 @@ globalThis.E1 = (() => {
   const PORT_USB = 4, PORT_ALL = 7, DF_BIPOLAR = 1, UNIT_LEN = 3, VALUE_LEN = 12;
   /* phase 6 (spec/phase6.md): special knobs, who takes part, Random, the screensaver */
   const CF_NO_RANDOM = 1, CF_NO_SNAP = 2, SP_NONE = 0, SP_SNAP = 1, SP_RAND = 2, SP_COUNT = 3;
-  const SSAVER_DEFAULT = 10, SSAVER_MAX = 60, RND_AMT_DEFAULT = 100, RND_AMT_MAX = 200, RND_GLIDE_MAX = 50;
+  const SSAVER_DEFAULT = 10, SSAVER_MAX = 60, RND_AMT_DEFAULT = 100, RND_AMT_MAX = 200, RND_GLIDE_MAX = 50, RAMP_MAX = 50;
   const LED_DEFAULT = 75, BG_DEFAULT = 29;
   /* the looper (spec/looper.md) */
   const LM_COUNT = 3, LQ_COUNT = 3, SM_COUNT = 2, LOOP_LEN_DEFAULT = 16, LOOP_LEN_MAX = 64;
@@ -407,13 +407,13 @@ globalThis.E1 = (() => {
       pcChannel: 0, bcastPorts: PORT_ALL, ledLevel: LED_DEFAULT, bgLevel: BG_DEFAULT, ...LOOPER_DEFAULTS,
       ssaver: SSAVER_DEFAULT, stateAsk: 0, pages: [], ctls: [] };
     for (let p = 0; p < PAGES; p++)
-      s.pages.push({ title: "P" + (p + 1), channel: p + 1, ports: PORT_USB, rndAmt: RND_AMT_DEFAULT, rndGlide: 0 });
+      s.pages.push({ title: "P" + (p + 1), channel: p + 1, ports: PORT_USB, rndAmt: RND_AMT_DEFAULT, rndGlide: 0, ancRamp: 0 });
     for (let c = 0; c < CTLS; c++) {
       const e = c % ENC, d0 = blankDest();
       d0.type = T_CC7;
       d0.number = e + 1;
       s.ctls.push({ dest: [d0, blankDest()], label: "CC" + (e + 1), rgb: [0, 160, 255], push: PUSH_NONE,
-        accel: ACC_SCENE, flags: 0, label2: "", special: SP_NONE, abbr: "", pushCc: 0, pushCh: 0, pushPorts: 0 });
+        accel: ACC_SCENE, flags: 0, label2: "", special: SP_NONE, abbr: "", pushCc: 0, pushCh: 0, pushPorts: 0, ancRamp: 0 });
     }
     return s;
   }
@@ -467,6 +467,7 @@ globalThis.E1 = (() => {
       n += clamp8(pg, "ports", 0, PORT_ALL, PORT_USB);
       n += clamp8(pg, "rndAmt", 1, RND_AMT_MAX, RND_AMT_DEFAULT);
       n += clamp8(pg, "rndGlide", 0, RND_GLIDE_MAX, 0);
+      n += clamp8(pg, "ancRamp", 0, RAMP_MAX, 0);
     }
     for (const k of s.ctls) {
       n += fixLabel(k, "label");
@@ -479,6 +480,7 @@ globalThis.E1 = (() => {
       n += clamp8(k, "pushCc", 0, 127, 0);
       n += clamp8(k, "pushCh", 0, 16, 0);
       n += clamp8(k, "pushPorts", 0, PORT_ALL, 0);
+      n += clamp8(k, "ancRamp", 0, RAMP_MAX + 1, 0); /* 0 = the page's, n = (n - 1) / 10 s */
       if (k.special !== SP_NONE && (k.push === PUSH_SWAP || k.push === PUSH_NEXT || pushIsCc(k.push))) { k.push = PUSH_NONE; n++; } /* one position; the push is the special's */
       for (let i = 0; i < 3; i++) n += clamp8(k.rgb, i, 0, 255, 0);
       for (const x of k.dest) {
@@ -537,6 +539,7 @@ globalThis.E1 = (() => {
       b[o + 11] = pg.ports & 255;
       b[o + 12] = pg.rndAmt & 255;
       b[o + 13] = pg.rndGlide & 255;
+      b[o + 14] = pg.ancRamp & 255; /* anchor ramp (Dec 13, was reserved) */
     });
     s.ctls.forEach((k, c) => {
       const o = OFF_CTLS + c * CTL_SIZE;
@@ -555,6 +558,7 @@ globalThis.E1 = (() => {
       b[o + 21] = k.pushCc & 255; /* dest 1's reserved bytes (Dec 11) */
       b[o + 22] = k.pushCh & 255;
       b[o + 23] = k.pushPorts & 255;
+      b[o + 45] = k.ancRamp & 255; /* dest 2's reserved: the anchor ramp (Dec 13) */
       putLabel(b, o + 48, k.label);
       for (let i = 0; i < 3; i++) b[o + 58 + i] = k.rgb[i] & 255;
       b[o + 61] = k.push & 255;
@@ -593,7 +597,7 @@ globalThis.E1 = (() => {
     for (let p = 0; p < PAGES; p++) {
       const o = OFF_PAGES + p * PAGE_SIZE;
       s.pages.push({ title: getLabel(b, o), channel: b[o + 10], ports: b[o + 11],
-        rndAmt: v4 && b[o + 12] ? b[o + 12] : RND_AMT_DEFAULT, rndGlide: v4 ? b[o + 13] : 0 });
+        rndAmt: v4 && b[o + 12] ? b[o + 12] : RND_AMT_DEFAULT, rndGlide: v4 ? b[o + 13] : 0, ancRamp: v4 ? b[o + 14] : 0 });
     }
     for (let c = 0; c < CTLS; c++) {
       const o = OFF_CTLS + c * stride, dest = [];
@@ -616,7 +620,8 @@ globalThis.E1 = (() => {
         push: b[l + 13], accel: b[l + 14], flags: v4 ? b[l + 15] : 0, label2: fmt >= 3 ? getLabel(b, o + 64) : "",
         special: v4 ? b[o + 74] : SP_NONE, abbr: fmt >= 5 ? getLabel(b, o + 75, ABBR) : "",
         /* the CC push: dest 1's reserved bytes, 0 before Dec 11 */
-        pushCc: v1 ? 0 : b[o + 21], pushCh: v1 ? 0 : b[o + 22], pushPorts: v1 ? 0 : b[o + 23] });
+        pushCc: v1 ? 0 : b[o + 21], pushCh: v1 ? 0 : b[o + 22], pushPorts: v1 ? 0 : b[o + 23],
+        ancRamp: v1 ? 0 : b[o + 45] /* 0 before Dec 13 */ });
     }
     return { scene: s, fixed: sanitize(s) };
   }
@@ -955,7 +960,7 @@ globalThis.E1 = (() => {
     for (let p = 0; p < PAGES; p++) {
       const pg = p < pages.length ? pages[p] : {};
       s.pages.push({ title: oxStr(get(pg, "title", "P." + (p + 1))), channel: get(pg, "channel", p + 1) || 1,
-        ports: look(OX_PORTS, get(pg, "output", 0), 7) || 7, rndAmt: RND_AMT_DEFAULT, rndGlide: 0 });
+        ports: look(OX_PORTS, get(pg, "output", 0), 7) || 7, rndAmt: RND_AMT_DEFAULT, rndGlide: 0, ancRamp: 0 });
     }
     for (let p = 0; p < PAGES; p++) {
       const encs = p < pages.length ? get(pages[p], "encoders", []) : [];
@@ -973,7 +978,7 @@ globalThis.E1 = (() => {
           label, rgb: oxRgb(get(en, "color", 0)), push: pa,
           accel: look(OX_ACCEL, mode, 10), flags: 0, label2: "", special: SP_NONE,
           abbr: abbr !== label.slice(0, ABBR) ? abbr : "", /* stock's abbreviation, if it differs */
-          pushCc: 0, pushCh: 0, pushPorts: 0 });
+          pushCc: 0, pushCh: 0, pushPorts: 0, ancRamp: 0 });
       }
     }
     if (nav) notes.push(`${nav} Navigation pushes dropped (page picking is the Shift tap)`);
@@ -983,7 +988,7 @@ globalThis.E1 = (() => {
   return {
     PAGES, ENC, CTLS, LABEL, ABBR, T_OFF, T_CC7, T_CC14, PUSH_NONE, PUSH_SWAP, PUSH_ANCHOR, PUSH_NEXT, PUSH_CC_MOM, PUSH_CC_TOG, pushIsCc, ACC_SCENE, ACC_FINE1, ACC_FINE2, ACC_FINE3, ACC_STEPS, STEPS_MAX, STEP_TURN,
     CF_NO_RANDOM, CF_NO_SNAP, SP_NONE, SP_SNAP, SP_RAND, SSAVER_DEFAULT, SSAVER_MAX, RND_AMT_DEFAULT, RND_AMT_MAX,
-    RND_GLIDE_MAX,
+    RND_GLIDE_MAX, RAMP_MAX,
     DISP_CUSTOM, DF_BIPOLAR, UNIT_LEN, LED_DEFAULT, BG_DEFAULT, LOOPER_DEFAULTS, LOOP_LEN_MAX, STIME_MAX,
     BPM_MIN, BPM_MAX,
     PORT_ALL, FMT, PROTO, BLOB_SIZE, V1_SIZE, V2_SIZE, FILE_HDR, CHUNK, CHUNKS, CMD, ERR, ERR_TEXT, NAMES, PALETTE, LED_PALETTE,
@@ -1216,16 +1221,34 @@ globalThis.E1 = (() => {
       row(field("Random amount (%)", num(pg.rndAmt, 1, X.RND_AMT_MAX, (v) => { pg.rndAmt = v; changed(); })),
         field("Random glide (s)", glideIn(pg))),
       h("div", { class: "hint" }, "Random moves each knob in it up to ± this % of half its range (200 % = anywhere); " +
-        "glide ramps there, 0 = jump. The page's Random knob sets the amount too (hold it + turn: the glide).")));
+        "glide ramps there, 0 = jump. The page's Random knob sets the amount too (hold it + turn: the glide)."),
+      field("Anchor ramp (s)", tenthsIn(pg.ancRamp, X.RAMP_MAX, (v) => { pg.ancRamp = v; changed(); renderControl(); }),
+        "Push “Set to anchor” ramps back in this time, 0 = jump. A knob can have its own (Ramp, beside its Push).")));
   }
 
-  /* Random's glide: 0-5 s in 0.1 s steps (stored in tenths) */
-  function glideIn(pg) {
-    const e = h("input", { type: "number", min: 0, max: X.RND_GLIDE_MAX / 10, step: 0.1, value: (pg.rndGlide / 10).toFixed(1) });
+  /* 0-max tenths of a second, in seconds (0.1 s steps) */
+  function tenthsIn(value, max, set) {
+    const e = h("input", { type: "number", min: 0, max: max / 10, step: 0.1, value: (value / 10).toFixed(1) });
     e.onchange = () => {
-      const v = Math.max(0, Math.min(X.RND_GLIDE_MAX, Math.round(Number(e.value) * 10) || 0));
+      const v = Math.max(0, Math.min(max, Math.round(Number(e.value) * 10) || 0));
       e.value = (v / 10).toFixed(1);
-      pg.rndGlide = v;
+      set(v);
+    };
+    return e;
+  }
+  /* Random's glide: 0-5 s in 0.1 s steps (stored in tenths) */
+  const glideIn = (pg) => tenthsIn(pg.rndGlide, X.RND_GLIDE_MAX, (v) => { pg.rndGlide = v; changed(); });
+
+  /* A knob's anchor ramp: empty = the page's (k.ancRamp 0), else seconds (stored as tenths + 1) */
+  function rampIn(k) {
+    const pg = S.scene.pages[S.page];
+    const e = h("input", { type: "number", min: 0, max: X.RAMP_MAX / 10, step: 0.1,
+      placeholder: `page's: ${(pg.ancRamp / 10).toFixed(1)}`, value: k.ancRamp ? ((k.ancRamp - 1) / 10).toFixed(1) : "" });
+    e.onchange = () => {
+      if (e.value.trim() === "") { k.ancRamp = 0; changed(); return; }
+      const v = Math.max(0, Math.min(X.RAMP_MAX, Math.round(Number(e.value) * 10) || 0));
+      e.value = (v / 10).toFixed(1);
+      k.ancRamp = v + 1;
       changed();
     };
     return e;
@@ -1477,6 +1500,8 @@ globalThis.E1 = (() => {
             "Display “On / Off” or Custom (e.g. 1–N, no decimals) shows the state. Push “Next state” steps through them (wraps)."
           : "Next state: without Steps, push toggles min ↔ max.") : null,
         ...(X.pushIsCc(k.push) ? pushCcBox(k) : []),
+        ...(k.push === X.PUSH_ANCHOR ? [field("Ramp (s)", rampIn(k),
+          "Back to the anchor in this time; 0 = jump. Empty = the page's Anchor ramp. A turn stops it where it is.")] : []),
         h("div", { class: "field" }, h("label", {}, "Takes part in"),
           chk(" Snapshots", !(k.flags & X.CF_NO_SNAP), (v) => { setIn(k, X.CF_NO_SNAP, v); changed(); }),
           chk(" Random", !(k.flags & X.CF_NO_RANDOM), (v) => { setIn(k, X.CF_NO_RANDOM, v); changed(); }),

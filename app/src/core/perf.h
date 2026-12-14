@@ -23,6 +23,12 @@
  * hand turn taking that knob out of the ramp. A page's Random knob
  * (E1_SP_RAND): its position is the amount (1-200 %).
  *
+ * Anchor ramps: push = anchor with a ramp (the knob's, else its page's
+ * anc_ramp) goes back to the anchor in that time, linearly, from where it
+ * is; E1_RAMPS knobs at once (one more: the oldest lands on its anchor
+ * at once, sent, and leaves its place). A hand
+ * turn, Random, a morph or a preset takes a knob out of its ramp.
+ *
  * P->edited: the scene changed (members, amount, glide): the app marks it
  * unsaved and clears the flag. P->snaps_dirty: A / B changed since
  * snaps.bin was written.
@@ -41,6 +47,12 @@ enum { E1_KIND_SNAP, E1_KIND_RAND };
 #define E1_PRESETS 16
 #define E1_PAGE_SLOTS (2 * E1_ENCODERS)
 #define E1_PNAME_LEN 5   /* a preset's name: a grid cell's 5 characters, NUL-padded */
+#define E1_RAMPS 8       /* anchor ramps under way at once */
+
+typedef struct {
+    uint16_t ctl, from, to, ms;
+    uint32_t t0;
+} e1_ramp_t;
 
 /* snaps.bin, kept in memory as the file is: header, then the payload.
  * The preset names live here too (format 2): saved with A / B. */
@@ -71,6 +83,8 @@ typedef struct {
     uint32_t now_ms, g_t0, g_ms;
     uint32_t g_mask;                     /* page slots still gliding */
     uint16_t g_from[E1_PAGE_SLOTS], g_to[E1_PAGE_SLOTS];
+    uint8_t r_mask;                      /* anchor ramps in use */
+    e1_ramp_t ramp[E1_RAMPS];
 } e1_perf_t;
 
 /* Every morph position at 0 (A), no A / B, nothing gliding. */
@@ -80,8 +94,15 @@ void e1_perf_init(e1_perf_t *P, e1_ctl_t *ctl, uint32_t seed, uint32_t now_ms);
 void e1_perf_remap(e1_perf_t *P);
 /* Morphs and glides; returns E1_EV_VALUES if a position moved. */
 uint32_t e1_perf_service(e1_perf_t *P, uint32_t now_ms);
-/* A hand turned control ctl, dest d: it leaves Random's glide. */
+/* A hand turned control ctl, dest d: it leaves Random's glide and its
+ * anchor ramp. */
 void e1_perf_touched(e1_perf_t *P, int ctl, int d);
+/* Control ctl's push = anchor, with a ramp: starts it and returns 1. 0:
+ * no ramp (none set, already at the anchor, not an anchor push): the
+ * caller pushes as before (e1_ctl_push: a jump, sent). */
+int e1_anchor_ramp(e1_perf_t *P, int ctl);
+/* 1 if control ctl is ramping to its anchor. */
+int e1_anchor_ramping(const e1_perf_t *P, int ctl);
 
 /* The page's special knob of a kind (E1_KIND_*): its control, or -1. */
 int e1_perf_special(const e1_scene_t *s, int page, int kind);

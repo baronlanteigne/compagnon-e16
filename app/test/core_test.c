@@ -807,6 +807,7 @@ static void varied_scene(e1_scene_t *s)
         s->page[p].ports = (uint8_t)(1 + p % 7);
         s->page[p].rnd_amt = (uint8_t)(1 + p * 17);
         s->page[p].rnd_glide = (uint8_t)(p * 4);
+        s->page[p].anc_ramp = (uint8_t)(50 - p * 3);
     }
     for (int c = 0; c < E1_CONTROLS; c++) {
         e1_control_t *k = &s->ctl[c];
@@ -821,6 +822,7 @@ static void varied_scene(e1_scene_t *s)
             k->push = (uint8_t)(E1_PUSH_CC_MOM + (c / 13) % 2);
         k->push_cc = (uint8_t)((c * 3) % 128);
         k->push_route = E1_ROUTE(c % 17, (c / 3) % 8);
+        k->dest[0].ramp = (uint8_t)(c % (E1_RAMP_MAX + 2));
         k->rgb[0] = (uint8_t)c;
         k->rgb[1] = (uint8_t)(255 - c);
         k->rgb[2] = (uint8_t)(c * 7);
@@ -888,7 +890,8 @@ static void test_store(void)
     CHECK(blob[19] == 2 && blob[20] == 2 && blob[21] == 64 && blob[22] == 1 && blob[23] == 100 &&
           blob[24] == 1 && blob[25] == (1755 & 255) && blob[26] == (1755 >> 8) && blob[27] == 33 && blob[28] == 0);
     CHECK(blob[E1_BLOB_PAGES + 3 * 16 + 12] == 52 && blob[E1_BLOB_PAGES + 3 * 16 + 13] == 12 &&
-          blob[E1_BLOB_PAGES + 3 * 16 + 14] == 0);
+          blob[E1_BLOB_PAGES + 3 * 16 + 14] == 41 && blob[E1_BLOB_PAGES + 3 * 16 + 15] == 0);
+    CHECK(blob[E1_BLOB_CTLS + 30 * E1_BLOB_CTL_SIZE + 45] == 30 && blob[E1_BLOB_CTLS + 30 * E1_BLOB_CTL_SIZE + 46] == 0);
     CHECK(blob[E1_BLOB_CTLS + 14 * E1_BLOB_CTL_SIZE + 74] == E1_SP_SNAP &&
           blob[E1_BLOB_CTLS + 21 * E1_BLOB_CTL_SIZE + 74] == E1_SP_RAND &&
           blob[E1_BLOB_CTLS + 7 * E1_BLOB_CTL_SIZE + 74] == 0 &&
@@ -1839,6 +1842,58 @@ static void test_perf(void)
     CHECK(!e1_snaps_check(&pf, (int)sizeof pf.snaps) && pf.snaps.set[0] == 0);
 }
 
+/* push = anchor with a ramp: the page's, a knob's own, taken out by a turn */
+static void test_anchor_ramp(void)
+{
+    perf_setup();
+    scene.ctl[0].push = scene.ctl[1].push = E1_PUSH_ANCHOR;
+    scene.ctl[0].dest[0].anchor = 0;
+    scene.ctl[1].dest[0].anchor = 127;
+    e1_perf_service(&pf, 1000);
+    e1_ctl_set_pos(&ctl, 0, 0, 10000);
+    CHECK(!e1_anchor_ramp(&pf, 0)); /* no ramp: the caller jumps */
+    CHECK(!e1_anchor_ramp(&pf, 2)); /* not an anchor push */
+    scene.page[0].anc_ramp = 10;    /* 1 s */
+    CHECK(E1_KNOB_RAMP(&scene, 0) == 1000);
+    CHECK(e1_anchor_ramp(&pf, 0) && e1_anchor_ramping(&pf, 0) && ctl.pos[0] == 10000);
+    e1_perf_service(&pf, 1500);
+    CHECK(iabs((int)ctl.pos[0] - 5000) <= 1 && ctl.pos[1] == ctl.pos[0]);
+    e1_perf_service(&pf, 2000);
+    CHECK(ctl.pos[0] == 0 && !e1_anchor_ramping(&pf, 0));
+    CHECK(!e1_anchor_ramp(&pf, 0)); /* already there: jump (sent again) */
+    /* the knob's own: 0.2 s (3 = 0.2 s), and a turn takes it out */
+    scene.ctl[1].dest[0].ramp = 3;
+    CHECK(E1_KNOB_RAMP(&scene, 1) == 200);
+    e1_ctl_set_pos(&ctl, 1, 0, 0);
+    CHECK(e1_anchor_ramp(&pf, 1));
+    e1_perf_service(&pf, 2100);
+    CHECK(iabs((int)ctl.pos[2] - (int)E1_VMAX / 2) <= 1);
+    e1_ctl_set_pos(&ctl, 1, 0, 300);
+    e1_perf_touched(&pf, 1, 0);
+    e1_perf_service(&pf, 2300);
+    CHECK(ctl.pos[2] == 300 && !e1_anchor_ramping(&pf, 1));
+    /* the knob's own 0 s (1) beats the page's 1 s */
+    scene.ctl[1].dest[0].ramp = 1;
+    CHECK(!e1_anchor_ramp(&pf, 1));
+    /* Random takes a member out; more than E1_RAMPS at once: the oldest goes */
+    e1_ctl_set_pos(&ctl, 0, 0, 9000);
+    CHECK(e1_anchor_ramp(&pf, 0));
+    e1_rand_fire(&pf, 0);
+    CHECK(!e1_anchor_ramping(&pf, 0));
+    for (int c = 16; c < 16 + E1_RAMPS + 1; c++) {
+        scene.ctl[c].push = E1_PUSH_ANCHOR;
+        scene.page[1].anc_ramp = 20;
+        e1_ctl_set_pos(&ctl, c, 0, 5000);
+        pf.now_ms += 10;
+        CHECK(e1_anchor_ramp(&pf, c));
+    }
+    CHECK(!e1_anchor_ramping(&pf, 16) && e1_anchor_ramping(&pf, 17) && e1_anchor_ramping(&pf, 16 + E1_RAMPS));
+    CHECK(ctl.pos[32] == e1_out_to_pos(&scene.ctl[16].dest[0], scene.ctl[16].dest[0].anchor) && e1_bit(ctl.dirty, 32) &&
+          ctl.pos[34] == 5000); /* the bumped one: at its anchor, owed; the next still ramping */
+    e1_preset_apply(&pf, pfile.pos, 0);
+    CHECK(pf.r_mask == 0);
+}
+
 static void test_router_perf(void)
 {
     perf_setup();
@@ -2226,7 +2281,7 @@ static void test_menu_fuzz(void)
     e1_scene_sanitize(&s2);
     e1_menu_t *m = &menu;
     e1_menu_open(m, &s2, 37);
-    uint32_t r = 12345;
+    uint32_t r = 777;
     int bad = 0, insane = 0, leaves = 0, levels[5] = {0};
     for (int i = 0; i < 30000; i++) {
         r = r * 1103515245u + 12345u;
@@ -2301,6 +2356,7 @@ int main(void)
     test_loop_limits();
     test_loop_lend();
     test_perf();
+    test_anchor_ramp();
     test_router_perf();
     test_router_looper();
     test_sxq();

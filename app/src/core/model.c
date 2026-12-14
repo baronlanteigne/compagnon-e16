@@ -288,6 +288,7 @@ int e1_scene_sanitize(e1_scene_t *s)
         n += clamp8(&pg->ports, 0, E1_PORT_ALL, E1_PORT_USB);
         n += clamp8(&pg->rnd_amt, 1, E1_RND_AMT_MAX, E1_RND_AMT_DEFAULT);
         n += clamp8(&pg->rnd_glide, 0, E1_RND_GLIDE_MAX, 0);
+        n += clamp8(&pg->anc_ramp, 0, E1_RAMP_MAX, 0);
     }
     for (int c = 0; c < E1_CONTROLS; c++) {
         e1_control_t *k = &s->ctl[c];
@@ -299,6 +300,8 @@ int e1_scene_sanitize(e1_scene_t *s)
         n += clamp8(&k->flags, 0, E1_CF_NO_RANDOM | E1_CF_NO_SNAP, 0);
         n += clamp8(&k->special, 0, E1_SP_COUNT - 1, E1_SP_NONE);
         n += clamp8(&k->push_cc, 0, 127, 0);
+        n += clamp8(&k->dest[0].ramp, 0, E1_RAMP_MAX + 1u, E1_RAMP_PAGE);
+        n += clamp8(&k->dest[1].ramp, 0, 0, 0);
         if (E1_ROUTE_CH(k->push_route) > 16) {
             k->push_route = E1_ROUTE(0, E1_ROUTE_PORTS(k->push_route));
             n++;

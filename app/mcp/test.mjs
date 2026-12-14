@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { Session, controlView, editControl, check, diff } from "./compagnon.mjs";
+import { Session, controlView, editControl, editPage, pageView, check, diff } from "./compagnon.mjs";
 import { startLink, originOk } from "./link.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -92,6 +92,17 @@ ok(rt.pushCc === 3 && rt.pushCh === 7 && rt.pushPorts === 5 && rt.push === X.PUS
 ok(check(X, S.scene).conflicts.some((t) => t.startsWith("ch7 CC3:") && t.includes("p7 k1") && t.includes("(push)") && t.includes("p7 k3")),
   "cc push: clash with a dest on its CC");
 await throws(() => S.edit("bad", () => editControl(X, S.scene, S.ctl(1, 3), { push: "cc_momentary" })), /push CC/, "cc push: not on a special knob");
+
+/* anchor ramp: the page's, a knob's own */
+S.edit("t", () => editPage(X, S.scene, 7, { anchorRamp: 1.5 }));
+ok(S.scene.pages[7].ancRamp === 15 && pageView(X, S.scene, 7).anchorRamp === 1.5, "anchor ramp: page");
+S.edit("t", () => editControl(X, S.scene, S.ctl(8, 4), { push: "anchor", anchorRamp: 0 }));
+ok(S.scene.ctls[115].ancRamp === 1 && controlView(X, S.scene, S.ctl(8, 4)).anchorRamp === 0, "anchor ramp: knob 0 s");
+S.edit("t", () => editControl(X, S.scene, S.ctl(8, 4), { anchorRamp: "page" }));
+ok(S.scene.ctls[115].ancRamp === 0 && controlView(X, S.scene, S.ctl(8, 4)).anchorRamp === "page", "anchor ramp: knob -> page's");
+S.edit("t", () => editControl(X, S.scene, S.ctl(8, 4), { anchorRamp: 2.3 }));
+ok(X.decode(X.encode(S.scene)).scene.ctls[115].ancRamp === 24, "anchor ramp: through the codec");
+await throws(() => S.edit("bad", () => editControl(X, S.scene, S.ctl(8, 4), { anchorRamp: 9 })), /anchorRamp/, "anchor ramp: 0-5 s");
 
 /* diff, send */
 ok(diff(X, X.decode(S.base).scene, S.scene).some((t) => t.startsWith("p1.k1.label: CC1 -> pos")), "diff names the change");

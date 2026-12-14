@@ -86,6 +86,10 @@ p6.ctls[0].abbr = "cut";
 p6.ctls[1].abbr = "ABCDE";
 Object.assign(p6.ctls[4], { push: X.PUSH_CC_TOG, pushCc: 64, pushCh: 10, pushPorts: 5 });
 Object.assign(p6.ctls[5], { push: X.PUSH_CC_MOM, pushCc: 127, pushCh: 16, pushPorts: 0 });
+p6.pages[2].ancRamp = 7;
+p6.pages[11].ancRamp = X.RAMP_MAX;
+Object.assign(p6.ctls[6], { push: X.PUSH_ANCHOR, ancRamp: 1 });
+Object.assign(p6.ctls[7], { push: X.PUSH_ANCHOR, ancRamp: X.RAMP_MAX + 1 });
 check(X.sanitize(p6) === 0, "phase 6 scene clean");
 const p6b = rd("phase6.blob");
 same(X.encode(p6), p6b, "phase 6 fields == C's");
@@ -93,6 +97,8 @@ const p6d = X.decode(p6b);
 check(p6d.fixed === 0, "phase 6 blob decodes clean");
 same(X.encode(p6d.scene), p6b, "phase 6 decode -> encode");
 check(p6d.scene.ctls[0].abbr === "cut" && p6d.scene.ctls[1].abbr === "ABCDE" && p6d.scene.ctls[2].abbr === "", "short labels");
+check(p6d.scene.pages[2].ancRamp === 7 && p6d.scene.ctls[6].ancRamp === 1 && p6d.scene.ctls[7].ancRamp === X.RAMP_MAX + 1 &&
+  p6d.scene.ctls[8].ancRamp === 0, "anchor ramps");
 /* format 4: the same bytes without short labels (75-79 were reserved) */
 const v4 = X.decode(p6b, 4);
 check(v4.fixed === 0 && v4.scene.ctls.every((k) => k.abbr === ""), "format 4: no short labels");

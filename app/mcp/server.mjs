@@ -64,13 +64,15 @@ const controlEdit = {
   colour: z.union([z.string(), z.array(z.number().int().min(0).max(255)).length(3)]).optional()
     .describe("#rrggbb or [r,g,b]; on the LEDs only hue + saturation count above 75 % value, darker dims, black = off"),
   special: z.enum(ENUMS.special).optional().describe("none, snapshot (morph A-B knob) or random (Random knob); a special knob sends nothing"),
-  push: z.enum(ENUMS.push).optional().describe("none, swap (dest 1 <-> dest 2), anchor (jump to the anchor), next (a steps knob's next state, wrapping; else min <-> max), " +
+  push: z.enum(ENUMS.push).optional().describe("none, swap (dest 1 <-> dest 2), anchor (back to the anchor, ramped: see anchorRamp), next (a steps knob's next state, wrapping; else min <-> max), " +
     "cc_momentary (the push sends its own CC: 127 at press, 0 at release) or cc_toggle (127 / 0 in turn at each press); not on special knobs"),
   pushCc: z.object({
     cc: z.number().int().min(0).max(127).optional(),
     channel: z.union([z.literal("page"), z.number().int().min(1).max(16)]).optional().describe("'page' for the page's"),
     ports: ports.optional().describe("'page' for the page's, or a list of usb / trs1 / trs2"),
   }).optional().describe("the CC push's own message (push cc_momentary / cc_toggle); separate from the dests"),
+  anchorRamp: z.union([z.literal("page"), z.number().min(0).max(5)]).optional()
+    .describe("push anchor: seconds back to the anchor (0 = jump), or 'page' for the page's anchorRamp"),
   accel: z.enum(ENUMS.accel).optional().describe("encoder mode; scene = the scene's; fine1/2/3 = one value a step turned slowly (full 14-bit), spun up to 1/51, 1/25, 1/16 of the range a step; steps2-steps16 = snaps to that many states spread over min-max (steps2 = on/off), the ring and screen bar split to match; display onoff or custom 1-N shows the state"),
   random: z.boolean().optional().describe("takes part in Random"),
   snapshot: z.boolean().optional().describe("takes part in snapshots / morph"),
@@ -106,9 +108,11 @@ tool("scene_set", "Change scene settings. Keys: " + Object.entries(SCENE_DOC).ma
   { settings: z.record(z.string(), z.union([z.string(), z.number()])) },
   (a) => { S.edit("scene settings", () => editScene(X, S.scene, a.settings)); return settingsView(S.scene); });
 
-tool("page_set", "Change a page: title (10 chars), MIDI channel, ports, Random amount % (1-200), Random glide in seconds (0-5).",
+tool("page_set", "Change a page: title (10 chars), MIDI channel, ports, Random amount % (1-200), Random glide in seconds (0-5), " +
+  "anchor ramp in seconds (0-5: push anchor's default ramp back; knobs can have their own).",
   { page, title: label(10).optional(), channel: z.number().int().min(1).max(16).optional(), ports: ports.optional(),
-    randomAmount: z.number().int().min(1).max(200).optional(), randomGlide: z.number().min(0).max(5).optional() },
+    randomAmount: z.number().int().min(1).max(200).optional(), randomGlide: z.number().min(0).max(5).optional(),
+    anchorRamp: z.number().min(0).max(5).optional() },
   (a) => { S.edit(`page ${a.page}`, () => editPage(X, S.scene, a.page - 1, a)); return pageView(X, S.scene, a.page - 1); });
 
 tool("controls_set",

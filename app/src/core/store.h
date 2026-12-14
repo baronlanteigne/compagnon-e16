@@ -16,13 +16,16 @@
  *                       phase 3: loop_len 0 and bpm_x10 0 read as their
  *                       defaults)
  *   32    pages, 12 x 16 B: title[10], channel, ports, rnd_amt (0 = 100),
- *                       rnd_glide (format 4), reserved[2]
+ *                       rnd_glide (format 4), anc_ramp (Dec 13, was
+ *                       reserved 0), reserved
  *   224   controls, 192 x 80 B (control c = page * 16 + encoder):
  *           +0   dest 1, 24 B: type, channel, ports, number, number2,
  *                display, min u16, max u16, anchor u16, dflags, disp_dec,
  *                disp_lo i16, disp_hi i16, unit[3], reserved[3]
  *                (dest 1's reserved[3]: the CC push's CC, channel (0 =
  *                the page's), ports (0 = the page's); Dec 11, 0 before)
+ *                (dest 2's reserved[0]: the knob's anchor ramp, 0 = the
+ *                page's, n = (n - 1) / 10 s; Dec 13, 0 before)
  *           +24  dest 2, the same
  *           +48  label[10]   +58 rgb[3]   +61 push   +62 accel   +63 flags
  *           +64  label2[10]  +74 special (format 4)  +75 abbr[5] (format 5)

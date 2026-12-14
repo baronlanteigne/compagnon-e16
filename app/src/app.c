@@ -980,6 +980,10 @@ static void tap(int e)
         touch(e);
         return;
     }
+    if (e1_anchor_ramp(&perf, c)) { /* the knob's or page's anchor ramp: perf moves it */
+        touch(e);
+        return;
+    }
     if (e1_ctl_push(&ctl, e))
         touch(e);
 }
@@ -1390,6 +1394,8 @@ int app_main(const e16_api_t *a)
         e1_loop_service(&loop, now);
         loop_events();
         e1_perf_service(&perf, now);
+        if (view.touch_ctl >= 0 && e1_anchor_ramping(&perf, view.touch_ctl))
+            view.touch_ms = now; /* the overlay stays up while its knob ramps back */
         if (perf.edited) { /* members, Random amount / glide: the scene changed */
             perf.edited = 0;
             hold_changed();

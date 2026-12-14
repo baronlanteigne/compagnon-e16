@@ -86,6 +86,8 @@ typedef struct {
     int16_t disp_lo;  /* CUSTOM: shown at the bottom of the range (in 10^-dec units) */
     int16_t disp_hi;  /* ... and at the top; lo > hi is allowed */
     char unit[E1_UNIT_LEN];
+    uint8_t ramp;     /* dest[0]'s only: the knob's anchor ramp, E1_RAMP_PAGE (0) = the page's, n = (n - 1) / 10 s
+                       * (in what was struct padding: costs no RAM) */
 } e1_dest_t;
 
 /* Looper settings (e1_scene_t). */
@@ -113,6 +115,11 @@ enum { E1_SP_NONE, E1_SP_SNAP, E1_SP_RAND, E1_SP_COUNT };
 #define E1_RND_AMT_DEFAULT 100u   /* % */
 #define E1_RND_AMT_MAX 200u
 #define E1_RND_GLIDE_MAX 50u      /* 0.1 s units: 5 s */
+#define E1_RAMP_MAX 50u           /* anchor ramp, 0.1 s units: 5 s */
+#define E1_RAMP_PAGE 0u           /* a knob's ramp: the page's */
+/* Knob k's anchor ramp in ms: its own, or its page's. */
+#define E1_KNOB_RAMP(s, c) (100u * ((s)->ctl[c].dest[0].ramp ? (s)->ctl[c].dest[0].ramp - 1u \
+                                                             : (s)->page[(c) / E1_ENCODERS].anc_ramp))
 
 typedef struct {
     e1_dest_t dest[E1_DESTS];
@@ -134,6 +141,7 @@ typedef struct {
     uint8_t ports;    /* E1_PORT_* mask */
     uint8_t rnd_amt;  /* Random amount, % 1-200 */
     uint8_t rnd_glide;/* Random glide, 0.1 s units 0-50 */
+    uint8_t anc_ramp; /* push = anchor: the ramp back, 0.1 s units 0-50 (knobs can have their own) */
 } e1_page_t;
 
 typedef struct {

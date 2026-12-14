@@ -25,32 +25,32 @@ const uint8_t e1_palette[E1_PALETTE_N][3] = {
     {0, 0, 0},
 };
 
-enum { I_LABEL, I_COLOUR, I_SPECIAL, I_DEST1, I_DEST2, I_PUSH, I_PCC, I_PCH, I_PPORTS, I_MODE,
+enum { I_LABEL, I_COLOUR, I_SPECIAL, I_DEST1, I_DEST2, I_PUSH, I_PCC, I_PCH, I_PPORTS, I_RAMP, I_MODE,
        I_RANDOM, I_SNAP, I_COPY, I_PASTE, I_CLEAR, I_PAGE, I_SCENE,
        I_TYPE, I_CH, I_PORTS, I_CC, I_LSB, I_MIN, I_MAX, I_ANCHOR, I_DISPLAY, I_FROM, I_TO, I_DEC,
        I_UNIT, I_BIPOLAR, I_LABEL2, I_LEARN,
-       I_PG_TITLE, I_PG_CH, I_PG_PORTS, I_PG_RND, I_PG_GLIDE,
+       I_PG_TITLE, I_PG_CH, I_PG_PORTS, I_PG_RND, I_PG_GLIDE, I_PG_RAMP,
        I_SC_TITLE, I_SC_MODE, I_SC_CTLCH, I_SC_TXE, I_SC_TXP, I_SC_TXR, I_SC_BCAST, I_SC_LED,
        I_SC_BG, I_SC_SAVER, I_SC_ASK };
 
 /* Name tables as char arrays, not pointers: a pointer table is relocated
  * data, in RAM. */
 static const char item_name[][11] = {
-    "Label", "Colour", "Special", "Dest 1", "Dest 2", "Push", "Push CC", "Push ch", "Push port", "Mode",
+    "Label", "Colour", "Special", "Dest 1", "Dest 2", "Push", "Push CC", "Push ch", "Push port", "Ramp", "Mode",
     "Random", "Snapshot", "Copy", "Paste", "Clear", "Page", "Scene",
     "Type", "Channel", "Ports", "CC", "LSB CC", "Min", "Max", "Anchor", "Display", "From", "To", "Decimals",
     "Unit", "Bipolar", "Label", "Learn",
-    "Title", "Channel", "Ports", "Random", "Glide",
+    "Title", "Channel", "Ports", "Random", "Glide", "Anch ramp",
     "Title", "Mode", "Control ch", "Tx entry", "Tx page", "Tx preset", "Page SysEx", "LED level",
     "Unlit", "Saver", "Status",
 };
 
 static const uint8_t lv_knob[] = {I_LABEL, I_COLOUR, I_SPECIAL, I_DEST1, I_DEST2, I_PUSH, I_PCC, I_PCH,
-                                  I_PPORTS, I_MODE, I_RANDOM, I_SNAP, I_COPY, I_PASTE, I_CLEAR, I_PAGE,
+                                  I_PPORTS, I_RAMP, I_MODE, I_RANDOM, I_SNAP, I_COPY, I_PASTE, I_CLEAR, I_PAGE,
                                   I_SCENE};
 static const uint8_t lv_dest[] = {I_TYPE, I_CH, I_PORTS, I_CC, I_LSB, I_MIN, I_MAX, I_ANCHOR, I_DISPLAY,
                                   I_FROM, I_TO, I_DEC, I_UNIT, I_BIPOLAR, I_LABEL2, I_LEARN};
-static const uint8_t lv_page[] = {I_PG_TITLE, I_PG_CH, I_PG_PORTS, I_PG_RND, I_PG_GLIDE};
+static const uint8_t lv_page[] = {I_PG_TITLE, I_PG_CH, I_PG_PORTS, I_PG_RND, I_PG_GLIDE, I_PG_RAMP};
 static const uint8_t lv_scene[] = {I_SC_TITLE, I_SC_MODE, I_SC_CTLCH, I_SC_TXE, I_SC_TXP, I_SC_TXR,
                                    I_SC_BCAST, I_SC_LED, I_SC_BG, I_SC_SAVER, I_SC_ASK};
 
@@ -95,6 +95,8 @@ static int shown(const e1_menu_t *m, int id)
         return k->special == E1_SP_NONE;
     case I_PCC: case I_PCH: case I_PPORTS:
         return k->special == E1_SP_NONE && E1_PUSH_IS_CC(k->push);
+    case I_RAMP:
+        return k->special == E1_SP_NONE && k->push == E1_PUSH_ANCHOR;
     case I_CH: case I_PORTS: case I_CC: case I_MIN: case I_MAX: case I_ANCHOR: case I_DISPLAY: case I_BIPOLAR:
         return x->type != E1_T_OFF;
     case I_LSB:
@@ -285,6 +287,8 @@ static void range(const e1_menu_t *m, int id, int *lo, int *hi)
     case I_PG_CH: *lo = 1; *hi = 16; break;
     case I_PG_RND: *lo = 1; *hi = E1_RND_AMT_MAX; break;
     case I_PG_GLIDE: *hi = E1_RND_GLIDE_MAX; break;
+    case I_PG_RAMP: *hi = E1_RAMP_MAX; break;
+    case I_RAMP: *hi = E1_RAMP_MAX + 1; break; /* 0 = the page's */
     case I_SC_MODE: *lo = 1; *hi = MODES_PLAIN - 1; break;
     case I_SC_LED: *lo = 1; *hi = 100; break;
     case I_SC_BG: *hi = 100; break;
@@ -306,6 +310,7 @@ static int get(const e1_menu_t *m, int id)
     case I_PCC: return k->push_cc;
     case I_PCH: return E1_ROUTE_CH(k->push_route);
     case I_PPORTS: return E1_ROUTE_PORTS(k->push_route);
+    case I_RAMP: return k->dest[0].ramp;
     case I_MODE: return mode_index(k->accel);
     case I_RANDOM: return !(k->flags & E1_CF_NO_RANDOM);
     case I_SNAP: return !(k->flags & E1_CF_NO_SNAP);
@@ -326,6 +331,7 @@ static int get(const e1_menu_t *m, int id)
     case I_PG_PORTS: return g->ports;
     case I_PG_RND: return g->rnd_amt;
     case I_PG_GLIDE: return g->rnd_glide;
+    case I_PG_RAMP: return g->anc_ramp;
     case I_SC_MODE: return mode_index(s->accel);
     case I_SC_CTLCH: return s->pc_channel;
     case I_SC_TXE: return s->tx_entry;
@@ -366,6 +372,7 @@ static void set(e1_menu_t *m, int id, int v)
     case I_PCC: k->push_cc = b; break;
     case I_PCH: k->push_route = E1_ROUTE(b, E1_ROUTE_PORTS(k->push_route)); break;
     case I_PPORTS: k->push_route = E1_ROUTE(E1_ROUTE_CH(k->push_route), b); break;
+    case I_RAMP: k->dest[0].ramp = b; break;
     case I_MODE: k->accel = mode_at(v); break;
     case I_RANDOM: set_flag(&k->flags, E1_CF_NO_RANDOM, v); break;
     case I_SNAP: set_flag(&k->flags, E1_CF_NO_SNAP, v); break;
@@ -396,6 +403,7 @@ static void set(e1_menu_t *m, int id, int v)
     case I_PG_PORTS: g->ports = b; break;
     case I_PG_RND: g->rnd_amt = b; break;
     case I_PG_GLIDE: g->rnd_glide = b; break;
+    case I_PG_RAMP: g->anc_ramp = b; break;
     case I_SC_MODE: s->accel = mode_at(v); break;
     case I_SC_CTLCH: s->pc_channel = b; break;
     case I_SC_TXE: s->tx_entry = b; break;
@@ -719,7 +727,13 @@ static void value(const e1_menu_t *m, int id, char *out)
     case I_DISPLAY: put_s(p, disp_name[v], end); break;
     case I_FROM: case I_TO: put_i(p, v, x->disp_dec, end); break;
     case I_PG_RND: case I_SC_LED: case I_SC_BG: put_s(put_i(p, v, 0, end), "%", end); break;
-    case I_PG_GLIDE: put_s(put_i(p, v, 1, end), " s", end); break;
+    case I_PG_GLIDE: case I_PG_RAMP: put_s(put_i(p, v, 1, end), " s", end); break;
+    case I_RAMP: /* "page 0.5s" / "1.2 s" */
+        if (v)
+            put_s(put_i(p, v - 1, 1, end), " s", end);
+        else
+            put_s(put_i(put_s(p, "page ", end), pg(m)->anc_ramp, 1, end), "s", end);
+        break;
     case I_SC_SAVER: if (v) put_s(put_i(p, v, 0, end), " min", end); else put_s(p, "off", end); break;
     case I_SC_ASK: put_s(p, v ? "if asked" : "on change", end); break;
     case I_DEST1: case I_DEST2: case I_PAGE: case I_SCENE: put_s(p, ">", end); break;
