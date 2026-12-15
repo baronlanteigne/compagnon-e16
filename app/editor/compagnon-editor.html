@@ -78,9 +78,15 @@ header select { max-width: 210px; }
 #notice .btns { display: flex; gap: 8px; margin-top: 8px; }
 code { font-family: var(--mono); font-size: 12px; background: var(--sunk); padding: 0 4px; border-radius: 3px; }
 
-/* side panels wider, the knob grid in a narrower middle */
-main { flex: 1; display: grid; grid-template-columns: minmax(300px, 400px) minmax(400px, 1fr) minmax(380px, 500px); gap: 14px;
+/* side panels: user-sized (drag the gutters, double-click resets); the knob grid takes what's left */
+main { flex: 1; display: grid; grid-template-columns: var(--lw, 360px) 10px minmax(320px, 1fr) 10px var(--rw, 460px); gap: 4px;
   padding: 14px 16px; min-height: 0; }
+.gutter { cursor: col-resize; position: relative; border-radius: 4px; touch-action: none; }
+.gutter::after { content: ""; position: absolute; left: 4px; top: 50%; width: 2px; height: 40px; margin-top: -20px; border-radius: 1px;
+  background: var(--edge2); transition: background var(--ease), height var(--ease), margin var(--ease); }
+.gutter:hover::after, .gutter.drag::after, .gutter:focus-visible::after { background: var(--acc); height: 80px; margin-top: -40px; }
+.gutter:focus-visible { outline: none; }
+body.resizing { cursor: col-resize; user-select: none; }
 .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 4px 14px 12px; overflow: auto;
   scrollbar-width: thin; scrollbar-color: var(--edge2) transparent; }
 .phead { display: flex; align-items: center; gap: 8px; position: sticky; top: -4px; z-index: 2; background: var(--panel);
@@ -102,7 +108,7 @@ main { flex: 1; display: grid; grid-template-columns: minmax(300px, 400px) minma
 .range output { font-family: var(--mono); font-size: 12px; width: 3.2em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .preview { font-family: var(--mono); font-size: 12px; color: var(--acc); }
 
-#center { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: auto; width: 100%; max-width: 760px; justify-self: center;
+#center { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: auto; padding: 0 6px;
   scrollbar-width: thin; scrollbar-color: var(--edge2) transparent; }
 #tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
 .tab { text-align: left; padding: 5px 8px; font-family: var(--mono); font-size: 12px; white-space: pre; overflow: hidden; text-overflow: ellipsis;
@@ -111,8 +117,10 @@ main { flex: 1; display: grid; grid-template-columns: minmax(300px, 400px) minma
 .tab.on { background: var(--acc-dim); border-color: var(--acc); color: var(--fg); }
 .tab.on b { color: var(--acc); }
 .tab.dev { box-shadow: inset 0 -2px 0 var(--ok); }
-#grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.cell { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px 8px; border-radius: 10px;
+/* the grid fills the middle: cells stretch to the free height, rings and text grow with the cell */
+#grid { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(min-content, 1fr); gap: 8px;
+  container-type: inline-size; }
+.cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 10px 6px 8px; border-radius: 10px;
   background: var(--panel); border-color: var(--edge); box-shadow: none; min-width: 0; text-align: center; user-select: none; }
 .cell:hover:not(:disabled) { background: oklch(21% 0.007 70); }
 .cell.sel { border-color: var(--acc); background: var(--acc-dim); box-shadow: 0 0 0 1px var(--acc); }
@@ -122,13 +130,13 @@ main { flex: 1; display: grid; grid-template-columns: minmax(300px, 400px) minma
 button.small { padding: 2px 8px; font-size: 12px; }
 .rnpreview { font-family: var(--mono); font-size: 12px; background: var(--sunk); border: 1px solid var(--edge); border-radius: var(--r); padding: 6px 8px; margin: 2px 0 8px; }
 .rnpreview .warn { color: var(--warn); font-family: var(--sans); }
-.ring { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 4px;
+.ring { --rs: clamp(46px, 9cqi, 104px); width: var(--rs); height: var(--rs); border-radius: 50%; display: grid; place-items: center; margin-bottom: 4px;
   background: conic-gradient(from 225deg, var(--c) 0 270deg, oklch(26% 0.006 70) 270deg 360deg); }
-.ring span { width: 36px; height: 36px; border-radius: 50%; background: var(--sunk); display: grid; place-items: center; color: var(--muted);
+.ring span { width: calc(var(--rs) * .78); height: calc(var(--rs) * .78); border-radius: 50%; background: var(--sunk); display: grid; place-items: center; color: var(--muted);
   font-size: 11px; font-family: var(--mono); box-shadow: var(--well); }
-.cell .lbl { font-family: var(--mono); font-size: 13px; white-space: pre; max-width: 100%; overflow: hidden; }
+.cell .lbl { font-family: var(--mono); font-size: clamp(13px, 1.9cqi, 17px); white-space: pre; max-width: 100%; overflow: hidden; }
 .cell .lbl i { font-style: normal; color: var(--muted); }
-.cell .d { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.cell .d { font-family: var(--mono); font-size: clamp(11px, 1.45cqi, 13px); color: var(--muted); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .cell .d.off { opacity: .45; }
 .cell .tag { font-size: 11px; color: var(--acc); }
 .gridbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -197,6 +205,8 @@ footer .keys { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 @media (max-width: 1100px) {
   html, body { height: auto; }
   main { grid-template-columns: 1fr; flex: none; }
+  .gutter { display: none; }
+  #grid { flex: none; }
   .panel { overflow: visible; }
 }
 </style>
@@ -231,6 +241,7 @@ footer .keys { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 <div id="notice" hidden></div>
 <main>
   <section class="panel" id="scenePanel"></section>
+  <div class="gutter" id="gutL" role="separator" aria-orientation="vertical" tabindex="0" title="Drag: panel width · double-click: reset"></div>
   <section id="center">
     <div id="tabs"></div>
     <div id="grid"></div>
@@ -244,6 +255,7 @@ footer .keys { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
       <label class="check muted"><input type="checkbox" id="follow"> Follow the E16's page</label>
     </div>
   </section>
+  <div class="gutter" id="gutR" role="separator" aria-orientation="vertical" tabindex="0" title="Drag: panel width · double-click: reset"></div>
   <section class="panel" id="ctlPanel"></section>
 </main>
 <footer>
@@ -1073,6 +1085,54 @@ globalThis.E1 = (() => {
     get(k, d) { try { const v = localStorage.getItem("e16ctl." + k); return v === null ? d : v; } catch { return d; } },
     set(k, v) { try { if (v === null) localStorage.removeItem("e16ctl." + k); else localStorage.setItem("e16ctl." + k, v); } catch { /* private mode */ } },
   };
+  /* Side panel widths: dragged on the gutters, kept in localStorage; the middle keeps at least MID px. */
+  (() => {
+    const main = document.querySelector("main"), MIN = 260, MID = 340;
+    /* until dragged (or after a double-click): a share of the window */
+    const def = (k) => Math.round(k === "l" ? Math.max(320, Math.min(480, innerWidth * .2)) : Math.max(400, Math.min(620, innerWidth * .25)));
+    /* w: the widths asked for; shown: those, shrunk alike (not below MIN) when the window is too narrow */
+    const w = { l: Number(ls.get("panel.l", "")) || 0, r: Number(ls.get("panel.r", "")) || 0 }; /* 0: def() */
+    const shown = { l: 0, r: 0 };
+    const want = (k) => w[k] || def(k);
+    const room = () => main.clientWidth - 32 - 20 - 16 - MID; /* padding, gutters, gaps, the middle */
+    const fit = () => {
+      const f = Math.min(1, room() / (want("l") + want("r")));
+      for (const k of ["l", "r"]) shown[k] = Math.round(Math.max(MIN, want(k) * f));
+      main.style.setProperty("--lw", shown.l + "px");
+      main.style.setProperty("--rw", shown.r + "px");
+    };
+    const setW = (k, v) => {
+      const other = k === "l" ? "r" : "l";
+      w[k] = Math.round(Math.max(MIN, Math.min(v, room() - shown[other])));
+      if (w[other]) w[other] = shown[other];
+      fit();
+    };
+    const save = () => { for (const k of ["l", "r"]) ls.set("panel." + k, w[k] ? String(w[k]) : null); };
+    for (const [id, k] of [["gutL", "l"], ["gutR", "r"]]) {
+      const g = $(id), sign = k === "l" ? 1 : -1;
+      g.onpointerdown = (ev) => {
+        ev.preventDefault();
+        g.setPointerCapture(ev.pointerId);
+        const x0 = ev.clientX, w0 = shown[k];
+        g.classList.add("drag"); document.body.classList.add("resizing");
+        g.onpointermove = (e) => setW(k, w0 + sign * (e.clientX - x0));
+        g.onpointerup = g.onpointercancel = () => {
+          g.onpointermove = g.onpointerup = g.onpointercancel = null;
+          g.classList.remove("drag"); document.body.classList.remove("resizing");
+          save();
+        };
+      };
+      g.ondblclick = () => { w[k] = 0; fit(); save(); };
+      g.onkeydown = (e) => {
+        const d = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+        if (!d) return;
+        e.preventDefault();
+        setW(k, shown[k] + sign * d * (e.shiftKey ? 40 : 10)); save();
+      };
+    }
+    addEventListener("resize", fit);
+    fit();
+  })();
   const b64e = (u8) => { let s = ""; for (const b of u8) s += String.fromCharCode(b); return btoa(s); };
   const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
