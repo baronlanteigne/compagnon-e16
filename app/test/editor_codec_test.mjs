@@ -44,7 +44,14 @@ const rd = (n) => new Uint8Array(readFileSync(path.join(dir, n)));
 
 // ---- formats ----
 const ub = rd("uroboros.blob");
-check(X.BLOB_SIZE === 15584 && X.CHUNKS === 122 && X.FMT === 5 && X.ABBR === 5 && X.V2_SIZE === 12512, "sizes");
+check(X.BLOB_SIZE === 16544 && X.CHUNKS === 130 && X.FMT === 6 && X.ABBR === 5 && X.V2_SIZE === 12512 && X.V5_SIZE === 15584, "sizes");
+/* a format 6 blob as formats 3-5 had it: 80-byte controls (no Dest 2 short label) */
+const toV5 = (b) => {
+  const o = new Uint8Array(X.V5_SIZE);
+  o.set(b.subarray(0, 224));
+  for (let c = 0; c < X.CTLS; c++) o.set(b.subarray(224 + c * 85, 224 + c * 85 + 80), 224 + c * 80);
+  return o;
+};
 same(X.encode(X.defaultScene()), rd("default.blob"), "default scene");
 const u = X.decode(ub);
 check(u.fixed === 0, "uroboros decodes clean");
@@ -58,10 +65,10 @@ const oldLoop = (r) => {
   s.loopStime = u.scene.loopStime;
   return s;
 };
-same(X.encode(oldLoop(v1)), ub, "format 1 -> format 5 == C's");
+same(X.encode(oldLoop(v1)), ub, "format 1 -> format 6 == C's");
 const v2 = X.decode(rd("uroboros.v2.blob"), 2);
 check(v2.fixed === 0, "format 2 decodes clean");
-same(X.encode(oldLoop(v2)), ub, "format 2 -> format 5 == C's");
+same(X.encode(oldLoop(v2)), ub, "format 2 -> format 6 == C's");
 const v2old = X.decode(rd("uroboros.v2old.blob"), 2);
 same(X.encode(oldLoop(v2old)), ub, "format 2 as the old import made it: pairs + anchors fixed");
 const k16 = u.scene.ctls[15].dest[0];
@@ -69,8 +76,8 @@ check(k16.type === X.T_CC14 && k16.number === 16 && k16.number2 === 48, `uroboro
 check(u.scene.ctls.every((k) => k.dest.every((x) => !(x.dflags & X.DF_BIPOLAR) || x.anchor !== x.min)),
   "bipolar anchors off the bottom");
 check(u.scene.ctls.some((k) => k.dest.some((x) => x.dflags & X.DF_BIPOLAR)), "uroboros has bipolar dests");
-check((() => { try { X.decode(ub, 1); return false; } catch { return true; } })(), "format 5 blob as format 1 refused");
-check((() => { try { X.decode(ub, 2); return false; } catch { return true; } })(), "format 5 blob as format 2 refused");
+check((() => { try { X.decode(ub, 1); return false; } catch { return true; } })(), "format 6 blob as format 1 refused");
+check((() => { try { X.decode(ub, 2); return false; } catch { return true; } })(), "format 6 blob as format 2 refused");
 
 // ---- formats 4-5: phase 6 (spec/phase6.md), short labels ----
 const p6 = X.clone(u.scene);
@@ -90,6 +97,8 @@ p6.pages[2].ancRamp = 7;
 p6.pages[11].ancRamp = X.RAMP_MAX;
 Object.assign(p6.ctls[6], { push: X.PUSH_ANCHOR, ancRamp: 1 });
 Object.assign(p6.ctls[7], { push: X.PUSH_ANCHOR, ancRamp: X.RAMP_MAX + 1 });
+Object.assign(p6.ctls[9], { push: X.PUSH_SWAP, label2: "second", abbr2: "Sec" });
+p6.ctls[10].abbr2 = "VWXYZ";
 check(X.sanitize(p6) === 0, "phase 6 scene clean");
 const p6b = rd("phase6.blob");
 same(X.encode(p6), p6b, "phase 6 fields == C's");
@@ -99,18 +108,28 @@ same(X.encode(p6d.scene), p6b, "phase 6 decode -> encode");
 check(p6d.scene.ctls[0].abbr === "cut" && p6d.scene.ctls[1].abbr === "ABCDE" && p6d.scene.ctls[2].abbr === "", "short labels");
 check(p6d.scene.pages[2].ancRamp === 7 && p6d.scene.ctls[6].ancRamp === 1 && p6d.scene.ctls[7].ancRamp === X.RAMP_MAX + 1 &&
   p6d.scene.ctls[8].ancRamp === 0, "anchor ramps");
+check(p6d.scene.ctls[9].abbr2 === "Sec" && p6d.scene.ctls[10].abbr2 === "VWXYZ" && p6d.scene.ctls[11].abbr2 === "", "Dest 2 short labels");
+/* format 5: 80-byte controls, no Dest 2 short labels */
+const v5 = X.decode(toV5(p6b), 5);
+check(v5.fixed === 0 && v5.scene.ctls.every((k) => k.abbr2 === "") && v5.scene.ctls[0].abbr === "cut", "format 5: no Dest 2 short labels");
+v5.scene.ctls[9].abbr2 = "Sec";
+v5.scene.ctls[10].abbr2 = "VWXYZ";
+same(X.encode(v5.scene), p6b, "format 5 -> format 6: the rest the same");
+check((() => { try { X.decode(p6b, 5); return false; } catch { return true; } })(), "format 6 blob as format 5 refused");
 /* format 4: the same bytes without short labels (75-79 were reserved) */
-const v4 = X.decode(p6b, 4);
-check(v4.fixed === 0 && v4.scene.ctls.every((k) => k.abbr === ""), "format 4: no short labels");
+const v4 = X.decode(toV5(p6b), 4);
+check(v4.fixed === 0 && v4.scene.ctls.every((k) => k.abbr === "" && k.abbr2 === ""), "format 4: no short labels");
 v4.scene.ctls[0].abbr = "cut";
 v4.scene.ctls[1].abbr = "ABCDE";
-same(X.encode(v4.scene), p6b, "format 4 -> format 5: the rest the same");
+v4.scene.ctls[9].abbr2 = "Sec";
+v4.scene.ctls[10].abbr2 = "VWXYZ";
+same(X.encode(v4.scene), p6b, "format 4 -> format 6: the rest the same");
 const ab = X.clone(u.scene);
 ab.ctls[0].abbr = "aébcdefg"; /* a non-ASCII char, too long */
 check(X.sanitize(ab) > 0 && ab.ctls[0].abbr === "a?bcd", `short label sanitized (${ab.ctls[0].abbr})`);
 /* format 3: phase 6's bytes unused (0), its "in Random" flag bit never used: all in */
 const OFF_PAGES = 32, OFF_CTLS = 224;
-const v3b = ub.slice();
+const v3b = toV5(ub);
 v3b[27] = 0;
 for (let p = 0; p < X.PAGES; p++) v3b[OFF_PAGES + p * 16 + 12] = v3b[OFF_PAGES + p * 16 + 13] = 0;
 for (let c = 0; c < X.CTLS; c++) v3b[OFF_CTLS + c * 80 + 74] = 0;
@@ -119,7 +138,7 @@ const v3 = X.decode(v3b, 3);
 check(v3.fixed === 0 && v3.scene.ssaver === X.SSAVER_DEFAULT &&
   v3.scene.pages.every((pg) => pg.rndAmt === X.RND_AMT_DEFAULT && pg.rndGlide === 0) &&
   v3.scene.ctls.every((k) => k.flags === 0 && k.special === X.SP_NONE), "format 3: phase 6 defaults");
-same(X.encode(v3.scene), ub, "format 3 -> format 5 == C's");
+same(X.encode(v3.scene), ub, "format 3 -> format 6 == C's");
 const swp = X.clone(u.scene);
 Object.assign(swp.ctls[0], { special: X.SP_SNAP, push: X.PUSH_SWAP });
 check(X.sanitize(swp) === 1 && swp.ctls[0].push === X.PUSH_NONE, "a special knob can't Swap");
@@ -155,7 +174,7 @@ const broken = uf.slice();
 broken[700] ^= 4;
 check((() => { try { X.checkFile(broken); return false; } catch (e) { return /CRC/.test(e.message); } })(), "damaged file refused");
 check((() => { try { X.checkFile(uf.subarray(0, 9000)); return false; } catch { return true; } })(), "short file refused");
-check((() => { try { X.decode(ub, 6); return false; } catch { return true; } })(), "unknown format refused");
+check((() => { try { X.decode(ub, 7); return false; } catch { return true; } })(), "unknown format refused");
 
 check(X.crc32(new TextEncoder().encode("123456789")) === 0xCBF43926, "crc32 check value");
 const raw = Uint8Array.from({ length: 256 }, (_, i) => i);
@@ -269,7 +288,7 @@ async function session(name, transport) {
   const fail = (p) => p.then(() => -1, (e) => e.code);
   check(await fail(c.request(X.CMD.COMMIT)) === X.ERR.NOT_STAGED, `${name}: COMMIT unstaged`);
   check(await fail(c.request(X.CMD.WRITE, [5, 0, ...new Array(128).fill(1)])) === X.ERR.BAD_ARG, `${name}: misaligned WRITE`);
-  check(await fail(c.request(X.CMD.READ, [0x80, 0x3C, 128])) === X.ERR.BAD_ARG, `${name}: READ past the end`);
+  check(await fail(c.request(X.CMD.READ, [0x80, 0x40, 128])) === X.ERR.BAD_ARG, `${name}: READ past the end`);
   // a partial transfer is not committed
   await c.request(X.CMD.WRITE, [0, 0, ...X.encode(X.defaultScene()).subarray(0, 128)]);
   check(await fail(c.request(X.CMD.COMMIT)) === X.ERR.NOT_STAGED, `${name}: partial transfer refused`);

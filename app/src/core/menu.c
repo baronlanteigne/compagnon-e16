@@ -446,10 +446,10 @@ static char *text_buf(const e1_menu_t *m, int f, int *len)
     e1_control_t *k = knob(m);
     *len = 0;
     if (f == 1) {
-        if (m->text != E1_TX_LABEL)
+        if (m->text != E1_TX_LABEL && m->text != E1_TX_LABEL2)
             return 0;
         *len = E1_ABBR_LEN;
-        return k->abbr;
+        return m->text == E1_TX_LABEL ? k->abbr : k->abbr2;
     }
     if (f != 0)
         return 0;

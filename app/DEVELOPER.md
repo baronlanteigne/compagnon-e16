@@ -15,8 +15,8 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 | `src/core/proto.*` | SysEx `F0 7D 45 31 …` + ACK `70` + STATE `60`; legacy `F0 7D 01 <page 1-12> F7` |
 | `src/core/router.*` | one entry point for SysEx commands (gestures call the same ctl functions) |
 | `src/core/clock.*` | MIDI clock after Swell: 480 ppqn, internal BPM `40–300` phase-continuous, external F8 (last 500 ms) wins, FA/FB/FC/F2 |
-| `src/core/loop.*` | looper: 32 tracks (one per control + dest), 20 KB own pool + the file buffer lent (281 × 64 samples, ~359 s), No Sync / Free / Fixed, smoothing; design in `spec/looper.md` |
-| `src/core/store.*` | scene blob (15584 B, format 5; formats 1–4 converted on load: CC14 pairs made standard, bipolar anchors to the middle, phase 6 defaults, no short labels) + file (`E1SC` header, seq, CRC-32); safe-save pair |
+| `src/core/loop.*` | looper: 32 tracks (one per control + dest), 18 KB own pool + the file buffer lent (272 × 64 samples, ~348 s), No Sync / Free / Fixed, smoothing; design in `spec/looper.md` |
+| `src/core/store.*` | scene blob (16544 B, format 6; formats 1–5 converted on load: CC14 pairs made standard, bipolar anchors to the middle, phase 6 defaults, no short labels) + file (`E1SC` header, seq, CRC-32); safe-save pair |
 | `src/core/perf.*` | phase 6: snapshot A/B + morph per page, Random (amount, glide), anchor ramps (8 at once), members, preset image, `snaps.bin` / `presetNN.bin` files; design in `spec/phase6.md` |
 | `src/core/sxq.*` | outgoing SysEx queue: one 384 B ring of whole messages (port, length, bytes), never split; full = dropped + counted |
 | `src/core/menu.*` | editing on the E16 (stock's Edit menu): lists for the knob / a dest / the page / the scene + a text screen; edits by the editor's rules (type change rescales, LSB follows MSB, one special a page, free CC for a new CC push, Clear = `e1_control_default`), scene always valid (fuzzed in `core_test`); `e1_palette` = the editor's `LED_PALETTE` (69, checked by the codec test) |

@@ -61,6 +61,7 @@ const controlEdit = {
   label: label(10).optional().describe("name, up to 10 chars"),
   abbr: label(5).optional().describe("the OLED grid's short name, up to 5 (empty: the label's start)"),
   label2: label(10).optional().describe("shown while a swap knob is on dest 2"),
+  abbr2: label(5).optional().describe("the OLED grid's short name while a swap knob is on dest 2 (empty: label2's start)"),
   colour: z.union([z.string(), z.array(z.number().int().min(0).max(255)).length(3)]).optional()
     .describe("#rrggbb or [r,g,b]; on the LEDs only hue + saturation count above 75 % value, darker dims, black = off"),
   special: z.enum(ENUMS.special).optional().describe("none, snapshot (morph A-B knob) or random (Random knob); a special knob sends nothing"),

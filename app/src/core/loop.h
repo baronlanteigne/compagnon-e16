@@ -68,7 +68,7 @@
 
 #define E1_LOOP_TRACKS 32
 #define E1_LOOP_BLOCK 64            /* samples per block */
-#define E1_LOOP_BLOCKS 160          /* 20 KB of samples */
+#define E1_LOOP_BLOCKS 144          /* 18 KB of samples (was 20: 2 KB went to Dest 2's short labels) */
 #define E1_LOOP_RATE_HZ 50u
 #define E1_LOOP_STEP_MS (1000u / E1_LOOP_RATE_HZ)
 #define E1_LOOP_MAX_MS 60000u       /* per recording */

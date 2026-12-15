@@ -832,6 +832,8 @@ static void varied_scene(e1_scene_t *s)
             memcpy(k->label2, c % 8 == 1 ? "second" : "2nd_lbl_10", c % 8 == 1 ? 6 : 10);
         if (c % 5 == 2) /* short labels: "cut", or all 5 used (no NUL) */
             memcpy(k->abbr, c % 10 == 2 ? "cut" : "ABCDE", c % 10 == 2 ? 3 : 5);
+        if (c % 4 == 1) /* Dest 2's short labels (format 6) */
+            memcpy(k->abbr2, c % 8 == 1 ? "sec" : "VWXYZ", c % 8 == 1 ? 3 : 5);
         for (int d = 0; d < 2; d++) {
             e1_dest_t *x = &k->dest[d];
             x->type = (uint8_t)((c + d) % E1_T_COUNT);
@@ -856,11 +858,20 @@ static void varied_scene(e1_scene_t *s)
 
 
 static e1_scene_t scene2;
-static uint8_t blob[E1_BLOB_SIZE], blob2[E1_BLOB_SIZE], file[E1_FILE_SIZE];
+static uint8_t blob[E1_BLOB_SIZE], blob2[E1_BLOB_SIZE], file[E1_FILE_SIZE], v5[E1_BLOB_V5_SIZE];
+
+/* A format 6 blob as formats 3-5 had it: 80-byte controls (no abbr2). */
+static void to_v5(const uint8_t *b6, uint8_t *b5)
+{
+    memcpy(b5, b6, E1_BLOB_CTLS);
+    for (int c = 0; c < E1_CONTROLS; c++)
+        memcpy(b5 + E1_BLOB_CTLS + c * E1_BLOB_V5_CTL_SIZE, b6 + E1_BLOB_CTLS + c * E1_BLOB_CTL_SIZE,
+               E1_BLOB_V5_CTL_SIZE);
+}
 
 static void test_store(void)
 {
-    CHECK(E1_BLOB_SIZE == 15584 && E1_BLOB_V2_SIZE == 12512 && E1_BLOB_V1_SIZE == 9440);
+    CHECK(E1_BLOB_SIZE == 16544 && E1_BLOB_V5_SIZE == 15584 && E1_BLOB_V2_SIZE == 12512 && E1_BLOB_V1_SIZE == 9440);
     CHECK(e1_crc32((const uint8_t *)"123456789", 9) == 0xCBF43926u); /* the standard check value */
     varied_scene(&scene);
     CHECK(e1_scene_sanitize(&scene) == 0);
@@ -899,18 +910,35 @@ static void test_store(void)
     CHECK(memcmp(blob + E1_BLOB_CTLS + 2 * E1_BLOB_CTL_SIZE + 75, "cut\0\0", 5) == 0 &&
           memcmp(blob + E1_BLOB_CTLS + 7 * E1_BLOB_CTL_SIZE + 75, "ABCDE", 5) == 0 &&
           blob[E1_BLOB_CTLS + 3 * E1_BLOB_CTL_SIZE + 75] == 0);
+    CHECK(memcmp(blob + E1_BLOB_CTLS + 1 * E1_BLOB_CTL_SIZE + 80, "sec\0\0", 5) == 0 &&
+          memcmp(blob + E1_BLOB_CTLS + 5 * E1_BLOB_CTL_SIZE + 80, "VWXYZ", 5) == 0 &&
+          blob[E1_BLOB_CTLS + 2 * E1_BLOB_CTL_SIZE + 80] == 0);
+    /* format 5: 80-byte controls, no Dest 2 short labels; the wrong size refused */
+    to_v5(blob, v5);
+    CHECK(e1_store_decode(v5, E1_BLOB_V5_SIZE, E1_FMT_VERSION, &scene2) == E1_STORE_BAD_SIZE);
+    CHECK(e1_store_decode(blob, E1_BLOB_SIZE, 5, &scene2) == E1_STORE_BAD_SIZE);
+    CHECK(e1_store_decode(v5, E1_BLOB_V5_SIZE, 5, &scene2) == 0);
+    {
+        int none = 1;
+        for (int c = 0; c < E1_CONTROLS; c++) {
+            none &= scene2.ctl[c].abbr2[0] == 0;
+            memcpy(scene2.ctl[c].abbr2, scene.ctl[c].abbr2, E1_ABBR_LEN);
+        }
+        CHECK(none && memcmp(&scene, &scene2, sizeof scene) == 0);
+    }
     /* format 4: the same bytes without short labels (75-79 were reserved) */
-    CHECK(e1_store_decode(blob, E1_BLOB_SIZE, 4, &scene2) == 0);
+    CHECK(e1_store_decode(v5, E1_BLOB_V5_SIZE, 4, &scene2) == 0);
     {
         int none = 1;
         for (int c = 0; c < E1_CONTROLS; c++) {
             none &= scene2.ctl[c].abbr[0] == 0;
             memcpy(scene2.ctl[c].abbr, scene.ctl[c].abbr, E1_ABBR_LEN);
+            memcpy(scene2.ctl[c].abbr2, scene.ctl[c].abbr2, E1_ABBR_LEN);
         }
         CHECK(none && memcmp(&scene, &scene2, sizeof scene) == 0);
     }
     /* format 3: the same bytes read as before phase 6 (all in, no specials, defaults) */
-    CHECK(e1_store_decode(blob, E1_BLOB_SIZE, 3, &scene2) == 0);
+    CHECK(e1_store_decode(v5, E1_BLOB_V5_SIZE, 3, &scene2) == 0);
     CHECK(scene2.ssaver == E1_SSAVER_DEFAULT && scene2.page[3].rnd_amt == 100 && scene2.page[3].rnd_glide == 0 &&
           scene2.ctl[3].flags == 0 && scene2.ctl[14].special == 0 && scene2.bpm_x10 == 1755);
     const uint8_t *k5 = blob + E1_BLOB_CTLS + 5 * E1_BLOB_CTL_SIZE;
@@ -965,7 +993,7 @@ static void test_store(void)
     /* bad input: untouched scene */
     memcpy(&scene2, &scene, sizeof scene);
     CHECK(e1_store_decode(blob, E1_BLOB_SIZE - 1, 3, &scene2) == E1_STORE_BAD_SIZE);
-    CHECK(e1_store_decode(blob, E1_BLOB_SIZE, 6, &scene2) == E1_STORE_BAD_FORMAT);
+    CHECK(e1_store_decode(blob, E1_BLOB_SIZE, 7, &scene2) == E1_STORE_BAD_FORMAT);
     CHECK(e1_store_decode(blob, E1_BLOB_SIZE, 0, &scene2) == E1_STORE_BAD_FORMAT);
     CHECK(memcmp(&scene, &scene2, sizeof scene) == 0);
     /* out-of-range fields are clamped, and counted */
@@ -1290,7 +1318,7 @@ static uint16_t sample_k(const e1_track_t *t, uint32_t k)
 static void test_loop_nosync(void)
 {
     lsetup(E1_LM_NOSYNC);
-    CHECK(lp.playing && !lp.capture && e1_loop_free_s(&lp) == 204);
+    CHECK(lp.playing && !lp.capture && e1_loop_free_s(&lp) == 184);
     /* not armed: a turn is just a turn */
     run_to(50);
     hand(0, 500);
@@ -1327,7 +1355,7 @@ static void test_loop_nosync(void)
     /* turning while armed re-records; while not armed erases */
     e1_loop_capture(&lp, 0);
     hand(0, 777);
-    CHECK(e1_loop_used(&lp) == 0 && e1_loop_free_s(&lp) == 204);
+    CHECK(e1_loop_used(&lp) == 0 && e1_loop_free_s(&lp) == 184);
     run_to(2300);
     CHECK(ctl.pos[0] == 777);
     /* capture off ends every recording */
@@ -1537,18 +1565,18 @@ static void test_loop_limits(void)
     }
     CHECK(e1_loop_used(&lp) == E1_LOOP_TRACKS && (lp.ev & E1_LEV_TRACKS));
     CHECK(!e1_loop_track(&lp, E1_LOOP_TRACKS * 2));
-    /* 60 s each (3 x 47 blocks), then the 4th gets the last 19 */
+    /* 60 s each (3 x 47 blocks), then the 4th gets the last 3 */
     lsetup(E1_LM_NOSYNC);
     e1_loop_capture(&lp, 1);
     for (int c = 0; c < 3; c++)
         hand(c, 100);
     run_to(61000);
-    CHECK(lp.ev == E1_LEV_MAXLEN && lp.free_blocks == 19);
+    CHECK(lp.ev == E1_LEV_MAXLEN && lp.free_blocks == 3);
     CHECK(e1_loop_track(&lp, 0)->state == E1_TR_LOOP && e1_loop_track(&lp, 0)->n == 3000);
     hand(3, 100);
     run_to(91000);
     CHECK(lp.ev & E1_LEV_FULL);
-    CHECK(e1_loop_track(&lp, 6)->state == E1_TR_LOOP && e1_loop_track(&lp, 6)->n == 19 * 64);
+    CHECK(e1_loop_track(&lp, 6)->state == E1_TR_LOOP && e1_loop_track(&lp, 6)->n == 3 * 64);
     CHECK(lp.free_blocks == 0 && e1_loop_free_s(&lp) == 0);
     hand(4, 5); /* nothing left: refused */
     CHECK(!e1_loop_track(&lp, 8));
@@ -1600,25 +1628,25 @@ static void test_loop_lend(void)
     lsetup(E1_LM_NOSYNC);
     CHECK(e1_loop_reclaim(&lp) == 1); /* nothing lent */
     e1_loop_lend(&lp, lent, sizeof lent);
-    CHECK(lp.nx == E1_FILE_SIZE / 128 && lp.nx == 121 && lp.free_blocks == E1_LOOP_BLOCKS + 121);
-    CHECK(e1_loop_free_s(&lp) == 359);
+    CHECK(E1_FILE_SIZE / 128 > E1_LOOP_XMAX && lp.nx == E1_LOOP_XMAX && lp.free_blocks == E1_LOOP_BLOCKS + 128);
+    CHECK(e1_loop_free_s(&lp) == 348);
     e1_loop_lend(&lp, lent, sizeof lent); /* already lent: ignored */
-    CHECK(lp.free_blocks == E1_LOOP_BLOCKS + 121);
-    /* 4 x 60 s = 188 blocks: the own 160, then 28 lent */
+    CHECK(lp.free_blocks == E1_LOOP_BLOCKS + 128);
+    /* 4 x 60 s = 188 blocks: the own 144, then 44 lent */
     e1_loop_capture(&lp, 1);
     hands_to(0, 4, 61000);
-    CHECK(e1_loop_used(&lp) == 4 && e1_loop_busy(&lp) == 0 && lp.free_blocks == 281 - 188 && lp.xfree == 121 - 28);
+    CHECK(e1_loop_used(&lp) == 4 && e1_loop_busy(&lp) == 0 && lp.free_blocks == 272 - 188 && lp.xfree == 128 - 44);
     for (int c = 0; c < 4; c++) {
         const e1_track_t *t = e1_loop_track(&lp, c * 2);
         CHECK(t->n == 3000 && chain_ok(t, 0));
         for (uint32_t k = 0; k < 3000; k++)
             snap[c][k] = sample_k(t, k);
     }
-    /* back: the loops don't fit the own 20 KB, nothing changes */
-    CHECK(e1_loop_reclaim(&lp) == 0 && lp.extra && lp.free_blocks == 93);
+    /* back: the loops don't fit the own 18 KB, nothing changes */
+    CHECK(e1_loop_reclaim(&lp) == 0 && lp.extra && lp.free_blocks == 84);
     /* one loop less: they fit; the lent blocks' samples move */
     e1_loop_clear(&lp, 0);
-    CHECK(e1_loop_reclaim(&lp) == 1 && !lp.extra && lp.nx == 0 && lp.free_blocks == 160 - 141);
+    CHECK(e1_loop_reclaim(&lp) == 1 && !lp.extra && lp.nx == 0 && lp.free_blocks == 144 - 141);
     memset(lent, 0xFF, sizeof lent); /* the buffer now holds a file */
     int same = 1;
     for (int c = 1; c < 4; c++) {
@@ -1632,16 +1660,16 @@ static void test_loop_lend(void)
     CHECK(ctl.pos[2] != 0xFFFF && ctl.pos[2] <= E1_VMAX); /* plays from its own blocks */
     /* lent again: free again */
     e1_loop_lend(&lp, lent, sizeof lent);
-    CHECK(lp.free_blocks == 19 + 121 && lp.xfree == 121);
+    CHECK(lp.free_blocks == 3 + 128 && lp.xfree == 128);
 
     /* taken back in the middle of a recording that's writing into lent blocks */
     lsetup(E1_LM_NOSYNC);
     e1_loop_lend(&lp, lent, sizeof lent);
     e1_loop_capture(&lp, 1);
     hands_to(0, 3, 61000); /* 141 own blocks */
-    hands_to(3, 4, 91000); /* 30 s: 19 own + 5 lent so far */
+    hands_to(3, 4, 91000); /* 30 s: 3 own + 21 lent so far */
     const e1_track_t *t = e1_loop_track(&lp, 6);
-    CHECK(t->state == E1_TR_REC && t->nblk == 24 && lp.xfree == 121 - 5);
+    CHECK(t->state == E1_TR_REC && t->nblk == 24 && lp.xfree == 128 - 21);
     uint32_t n0 = t->n; /* 1500: recording since 61020 */
     uint16_t b = t->head;
     for (uint32_t k = 0; k < n0; k++) {

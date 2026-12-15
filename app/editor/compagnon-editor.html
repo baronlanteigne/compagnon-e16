@@ -16,108 +16,145 @@
 -->
 <style>
 :root {
-  --bg: #111317; --panel: #191c21; --panel2: #21252c; --edge: #2e333b; --fg: #e4e6ea;
-  --muted: #8a919c; --acc: #4aa3ff; --ok: #46c37b; --warn: #f0a535; --bad: #ff5d5d;
-  --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+  color-scheme: dark;
+  /* neutrals barely tinted toward the accent's hue; one accent, used for state (selection, live, primary) */
+  --bg: oklch(15.5% 0.006 70); --panel: oklch(19% 0.006 70); --panel2: oklch(23% 0.007 70);
+  --sunk: oklch(13.5% 0.005 70); --edge: oklch(29% 0.008 70); --edge2: oklch(37% 0.01 70);
+  --fg: oklch(93% 0.006 80); --muted: oklch(69% 0.012 75);
+  --acc: oklch(80% 0.135 75); --acc-dim: oklch(80% 0.135 75 / .14); --acc-ink: oklch(20% 0.03 70);
+  --ok: oklch(76% 0.14 150); --warn: oklch(80% 0.14 70); --bad: oklch(70% 0.17 25);
+  --sans: system-ui, "Segoe UI Variable Text", "Segoe UI", -apple-system, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, Menlo, monospace;
+  --r: 6px; --r-sm: 4px; --ease: 120ms ease-out;
+  --cap: inset 0 1px 0 oklch(100% 0 0 / .05), 0 1px 0 oklch(0% 0 0 / .35);
+  --well: inset 0 1px 2px oklch(0% 0 0 / .35);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; display: flex; flex-direction: column; }
+body { background: var(--bg); color: var(--fg); font: 13px/1.45 var(--sans); display: flex; flex-direction: column;
+  -webkit-font-smoothing: antialiased; }
+::selection { background: var(--acc); color: var(--acc-ink); }
 button, select, input { font: inherit; color: inherit; }
-button { background: var(--panel2); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 11px; cursor: pointer; }
-button:hover:not(:disabled) { border-color: #4a515c; }
-button:disabled { opacity: .45; cursor: default; }
-button.primary { background: #1f4f80; border-color: #2c6aa8; }
-button.primary:hover:not(:disabled) { background: #245c95; }
-select, input[type=text], input[type=number] { background: var(--panel2); border: 1px solid var(--edge); border-radius: 5px; padding: 4px 6px; min-width: 0; }
+button { background: var(--panel2); border: 1px solid var(--edge); border-radius: var(--r); padding: 5px 11px; cursor: pointer;
+  box-shadow: var(--cap); transition: border-color var(--ease), background var(--ease); }
+button:hover:not(:disabled) { border-color: var(--edge2); background: oklch(25.5% 0.008 70); }
+button:active:not(:disabled) { box-shadow: var(--well); }
+button:disabled { opacity: .4; cursor: default; box-shadow: none; }
+button.primary { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: oklch(84% 0.13 75); border-color: oklch(84% 0.13 75); }
+select, input[type=text], input[type=number] { background: var(--sunk); border: 1px solid var(--edge); border-radius: var(--r-sm);
+  padding: 5px 7px; min-width: 0; box-shadow: var(--well); transition: border-color var(--ease); }
+select:hover, input[type=text]:hover, input[type=number]:hover { border-color: var(--edge2); }
+input::placeholder { color: oklch(52% 0.01 75); }
 input[type=text] { font-family: var(--mono); }
-input[type=number] { width: 100%; }
-select:focus, input:focus, button:focus-visible { outline: 2px solid var(--acc); outline-offset: -1px; }
+input[type=number] { width: 100%; font-variant-numeric: tabular-nums; }
+input[type=checkbox], input[type=radio] { accent-color: var(--acc); }
+select:focus-visible, input:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+select:focus, input:focus { border-color: var(--acc); }
 .muted { color: var(--muted); }
 .mono { font-family: var(--mono); }
 
-header, #toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--edge); flex-wrap: wrap; }
-header h1 { font-size: 15px; margin: 0 6px 0 0; font-weight: 650; letter-spacing: .2px; }
+header, #toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 16px; flex-wrap: wrap; }
+header { border-bottom: 1px solid var(--edge); background: var(--sunk); }
+#toolbar { border-bottom: 1px solid var(--edge); }
+header h1 { font-size: 14px; margin: 0 8px 0 0; font-weight: 650; letter-spacing: .01em; }
 header h1 span { color: var(--muted); font-weight: 400; }
-header label { color: var(--muted); display: flex; align-items: center; gap: 5px; }
+header label { color: var(--muted); display: flex; align-items: center; gap: 6px; font-size: 12px; }
 header select { max-width: 210px; }
 .spacer { flex: 1; }
-.sep { width: 1px; align-self: stretch; background: var(--edge); margin: 0 4px; }
-.pill { border-radius: 99px; padding: 2px 10px; font-size: 12px; border: 1px solid var(--edge); }
-.pill.wait { color: var(--warn); border-color: #5a4520; }
-.pill.live { color: var(--ok); border-color: #1f5236; }
-.pill.bad { color: var(--bad); border-color: #6a2a2a; }
-.pill.demo { color: var(--acc); border-color: #234a70; }
+.sep { width: 1px; align-self: stretch; background: var(--edge); margin: 2px 4px; }
+.pill { border-radius: 99px; padding: 2px 10px 2px 20px; font-size: 12px; border: 1px solid var(--edge); position: relative; }
+.pill::before { content: ""; position: absolute; left: 8px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: currentColor; }
+.pill.wait { color: var(--warn); }
+.pill.live { color: var(--ok); box-shadow: 0 0 0 1px oklch(76% 0.14 150 / .25); }
+.pill.bad { color: var(--bad); }
+.pill.demo { color: var(--acc); }
 #dirty { color: var(--warn); font-size: 12px; }
-#progress { width: 140px; height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; }
+#progress { width: 140px; height: 4px; background: var(--sunk); border-radius: 2px; overflow: hidden; box-shadow: var(--well); }
 #progress div { height: 100%; width: 0; background: var(--acc); transition: width .08s; }
-#notice { margin: 10px 14px 0; padding: 10px 14px; border: 1px solid #5a4520; background: #2a2116; border-radius: 8px; }
+#notice { margin: 12px 16px 0; padding: 10px 14px; border: 1px solid oklch(80% 0.14 70 / .35); background: oklch(80% 0.14 70 / .07); border-radius: 8px; }
 #notice h3 { margin: 0 0 4px; font-size: 13px; }
 #notice p { margin: 4px 0; }
 #notice .btns { display: flex; gap: 8px; margin-top: 8px; }
-code { font-family: var(--mono); font-size: 12px; background: var(--panel2); padding: 0 4px; border-radius: 3px; }
+code { font-family: var(--mono); font-size: 12px; background: var(--sunk); padding: 0 4px; border-radius: 3px; }
 
-main { flex: 1; display: grid; grid-template-columns: 260px minmax(420px, 1fr) 350px; gap: 12px; padding: 12px 14px; min-height: 0; }
-.panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 10px 12px; overflow: auto; }
-.panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 6px 0 8px; font-weight: 600; }
-.panel h2:not(:first-child) { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--edge); }
-.panel h3 { font-size: 13px; margin: 16px 0 6px; padding-top: 10px; border-top: 1px solid var(--edge); }
-.panel h3 .muted { font-weight: 400; font-size: 12px; }
-.field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 9px; min-width: 0; }
+/* side panels wider, the knob grid in a narrower middle */
+main { flex: 1; display: grid; grid-template-columns: minmax(300px, 400px) minmax(400px, 1fr) minmax(380px, 500px); gap: 14px;
+  padding: 14px 16px; min-height: 0; }
+.panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 4px 14px 12px; overflow: auto;
+  scrollbar-width: thin; scrollbar-color: var(--edge2) transparent; }
+.phead { display: flex; align-items: center; gap: 8px; position: sticky; top: -4px; z-index: 2; background: var(--panel);
+  margin: 0 -14px; padding: 10px 14px 8px; border-bottom: 1px solid var(--edge); }
+.phead h2 { flex: 1; font-size: 13px; margin: 0; font-weight: 600; color: var(--fg); letter-spacing: .01em; }
+.panel > h2 { font-size: 13px; margin: 10px 0 8px; font-weight: 600; }
+.panel h3 { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted);
+  font-weight: 500; margin: 16px 0 8px; padding-top: 10px; border-top: 1px solid var(--edge); }
+.panel h3 .muted { font-family: var(--sans); text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; min-width: 0; }
 .field > label { color: var(--muted); font-size: 12px; }
-.hint { color: var(--muted); font-size: 11.5px; }
+.hint { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 .hint.warnline { color: var(--warn); }
-.row { display: flex; gap: 8px; }
+.row { display: flex; gap: 10px; }
 .row > .field { flex: 1; }
-.check { display: flex; align-items: center; gap: 6px; margin: 2px 0; cursor: pointer; }
-.range { display: flex; align-items: center; gap: 8px; }
+.check { display: flex; align-items: center; gap: 7px; margin: 3px 0; cursor: pointer; }
+.range { display: flex; align-items: center; gap: 10px; }
 .range input { flex: 1; accent-color: var(--acc); }
-.range output { font-family: var(--mono); font-size: 12px; width: 3.2em; text-align: right; color: var(--muted); }
+.range output { font-family: var(--mono); font-size: 12px; width: 3.2em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .preview { font-family: var(--mono); font-size: 12px; color: var(--acc); }
 
-#center { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-#tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
-.tab { text-align: left; padding: 5px 8px; font-family: var(--mono); font-size: 12px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+#center { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: auto; width: 100%; max-width: 760px; justify-self: center;
+  scrollbar-width: thin; scrollbar-color: var(--edge2) transparent; }
+#tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.tab { text-align: left; padding: 5px 8px; font-family: var(--mono); font-size: 12px; white-space: pre; overflow: hidden; text-overflow: ellipsis;
+  background: var(--panel); box-shadow: none; }
 .tab b { color: var(--muted); font-weight: 400; margin-right: 4px; }
-.tab.on { background: #1d3550; border-color: var(--acc); }
+.tab.on { background: var(--acc-dim); border-color: var(--acc); color: var(--fg); }
+.tab.on b { color: var(--acc); }
 .tab.dev { box-shadow: inset 0 -2px 0 var(--ok); }
 #grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.cell { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 6px 8px; border-radius: 10px; background: var(--panel); min-width: 0; text-align: center; }
-.cell { user-select: none; }
-.cell.sel { border-color: var(--acc); background: #172638; }
-.cell.focus { outline: 1px dashed var(--acc); outline-offset: 2px; }
+.cell { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px 8px; border-radius: 10px;
+  background: var(--panel); border-color: var(--edge); box-shadow: none; min-width: 0; text-align: center; user-select: none; }
+.cell:hover:not(:disabled) { background: oklch(21% 0.007 70); }
+.cell.sel { border-color: var(--acc); background: var(--acc-dim); box-shadow: 0 0 0 1px var(--acc); }
+.cell.focus { outline: 1px dashed var(--acc); outline-offset: 3px; }
 .inl { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; }
 .inl input[type=number] { flex: 1; }
-button.small { padding: 3px 8px; }
-.rnpreview { font-family: var(--mono); font-size: 12px; background: var(--panel2); border: 1px solid var(--edge); border-radius: 6px; padding: 6px 8px; margin: 2px 0 8px; }
-.rnpreview .warn { color: var(--warn); font-family: system-ui, sans-serif; }
-.ring { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 3px;
-  background: conic-gradient(from 225deg, var(--c) 0 270deg, transparent 270deg 360deg); }
-.ring span { width: 36px; height: 36px; border-radius: 50%; background: var(--bg); display: grid; place-items: center; color: var(--muted); font-size: 11px; }
+button.small { padding: 2px 8px; font-size: 12px; }
+.rnpreview { font-family: var(--mono); font-size: 12px; background: var(--sunk); border: 1px solid var(--edge); border-radius: var(--r); padding: 6px 8px; margin: 2px 0 8px; }
+.rnpreview .warn { color: var(--warn); font-family: var(--sans); }
+.ring { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 4px;
+  background: conic-gradient(from 225deg, var(--c) 0 270deg, oklch(26% 0.006 70) 270deg 360deg); }
+.ring span { width: 36px; height: 36px; border-radius: 50%; background: var(--sunk); display: grid; place-items: center; color: var(--muted);
+  font-size: 11px; font-family: var(--mono); box-shadow: var(--well); }
 .cell .lbl { font-family: var(--mono); font-size: 13px; white-space: pre; max-width: 100%; overflow: hidden; }
 .cell .lbl i { font-style: normal; color: var(--muted); }
 .cell .d { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .cell .d.off { opacity: .45; }
-.cell .tag { font-size: 10px; color: var(--acc); }
+.cell .tag { font-size: 11px; color: var(--acc); }
 .gridbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.colrow { display: flex; gap: 8px; align-items: flex-start; }
-.colrow input[type=color] { width: 44px; height: 44px; padding: 0; border: 1px solid var(--edge); border-radius: 6px; background: none; flex: none; }
+.colrow { display: flex; gap: 10px; align-items: flex-start; }
+.colrow input[type=color] { width: 44px; height: 44px; padding: 0; border: 1px solid var(--edge); border-radius: var(--r); background: none; flex: none; }
 .swatches { display: grid; grid-template-columns: repeat(16, 14px); gap: 2px; }
-.sw { width: 14px; height: 14px; padding: 0; border: 0; border-radius: 2px; }
+.sw { width: 14px; height: 14px; padding: 0; border: 0; border-radius: 2px; box-shadow: none; }
+.sw:hover:not(:disabled) { outline: 1px solid var(--fg); outline-offset: 1px; }
 details.sect { border-top: 1px solid var(--edge); }
-details.sect:first-child { border-top: 0; }
-details.sect > summary { list-style: none; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 7px;
-  font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; padding: 9px 0; }
+.phead + details.sect, details.sect:first-child { border-top: 0; }
+details.sect > summary { list-style: none; cursor: pointer; user-select: none; display: flex; align-items: baseline; gap: 8px;
+  font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-weight: 500;
+  padding: 11px 0 10px; border-radius: var(--r-sm); transition: color var(--ease); }
+details.sect > summary .muted { font-family: var(--sans); text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 400; color: oklch(58% 0.01 75); }
 details.sect > summary::-webkit-details-marker { display: none; }
-details.sect > summary::before { content: "\25B8"; font-size: 10px; transition: transform .12s; }
-details.sect[open] > summary::before { transform: rotate(90deg); }
+details.sect > summary::before { content: "\25B8"; font-size: 9px; transition: transform var(--ease); align-self: center; }
+details.sect[open] > summary { color: var(--fg); }
+details.sect[open] > summary::before { transform: rotate(90deg); color: var(--acc); }
 details.sect > summary:hover { color: var(--fg); }
-details.sect[open] { padding-bottom: 6px; }
-.panel .sectbar { display: flex; justify-content: flex-end; gap: 4px; margin: -4px 0 0; }
-.panel .sectbar button { padding: 1px 7px; font-size: 11px; }
-details.scheme { border: 1px solid var(--edge); border-radius: 8px; padding: 6px 8px 2px; margin: 2px 0 10px; background: var(--panel2); }
+details.sect[open] { padding-bottom: 8px; }
+.sectbar { display: flex; justify-content: flex-end; gap: 4px; }
+.sectbar button { padding: 1px 7px; font-size: 11px; font-family: var(--mono); color: var(--muted); background: transparent; box-shadow: none; border-color: transparent; }
+.sectbar button:hover:not(:disabled) { color: var(--fg); border-color: var(--edge); background: var(--panel2); }
+details.scheme { border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px 2px; margin: 2px 0 10px; background: var(--sunk); }
 details.scheme summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
-.scheme input[type=color] { width: 100%; height: 28px; padding: 0; border: 1px solid var(--edge); border-radius: 5px; background: none; }
+.scheme input[type=color] { width: 100%; height: 28px; padding: 0; border: 1px solid var(--edge); border-radius: var(--r-sm); background: none; }
 .pstrip { display: flex; gap: 2px; margin: -4px 0 9px; }
 .pstrip span { flex: 1; height: 10px; border-radius: 2px; }
 .pvrow { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
@@ -127,7 +164,7 @@ details.scheme summary { cursor: pointer; color: var(--muted); font-size: 12px; 
 
 dialog#mcpDlg { background: var(--panel); color: var(--fg); border: 1px solid var(--edge); border-radius: 12px; padding: 14px 18px 16px;
   width: min(740px, 94vw); max-height: 90vh; overflow: auto; }
-dialog#mcpDlg::backdrop { background: rgba(0, 0, 0, .55); }
+dialog#mcpDlg::backdrop { background: oklch(0% 0 0 / .6); backdrop-filter: blur(2px); }
 #mcpDlg .top { display: flex; align-items: center; gap: 10px; }
 #mcpDlg h2 { font-size: 15px; margin: 0; flex: 1; }
 #mcpDlg p, #mcpDlg li { font-size: 12.5px; margin: 4px 0; }
@@ -143,16 +180,16 @@ dialog#mcpDlg::backdrop { background: rgba(0, 0, 0, .55); }
 #mcpDlg .seg button { border-radius: 0; padding: 3px 10px; }
 #mcpDlg .seg button:first-child { border-radius: 6px 0 0 6px; }
 #mcpDlg .seg button:last-child { border-radius: 0 6px 6px 0; }
-#mcpDlg .seg button.on { background: #1d3550; border-color: var(--acc); }
+#mcpDlg .seg button.on { background: var(--acc-dim); border-color: var(--acc); }
 #mcpDlg .cmd { display: flex; gap: 6px; align-items: flex-start; margin: 3px 0 2px; }
-#mcpDlg .cmd pre { flex: 1; margin: 0; font-family: var(--mono); font-size: 11.5px; background: var(--bg); border: 1px solid var(--edge);
+#mcpDlg .cmd pre { flex: 1; margin: 0; font-family: var(--mono); font-size: 11.5px; background: var(--sunk); border: 1px solid var(--edge);
   border-radius: 6px; padding: 7px 9px; white-space: pre-wrap; word-break: break-all; user-select: all; }
 #mcpDlg .cmd button { flex: none; width: 64px; }
 #mcpDlg .lstate { font-size: 12px; color: var(--muted); }
 #mcpDlg .lstate.linked { color: var(--ok); }
 #mcpDlg .lstate.refused, #mcpDlg .lstate.blocked { color: var(--warn); }
 #mcpBtn.linked { border-color: var(--ok); color: var(--ok); }
-footer { border-top: 1px solid var(--edge); padding: 6px 14px; display: flex; gap: 14px; align-items: flex-start; }
+footer { border-top: 1px solid var(--edge); background: var(--sunk); padding: 6px 16px; display: flex; gap: 14px; align-items: flex-start; }
 #log { list-style: none; margin: 0; padding: 0; height: 64px; overflow: auto; font-family: var(--mono); font-size: 11.5px; flex: 1; color: var(--muted); }
 #log li.err { color: var(--bad); }
 #log li.ok { color: var(--ok); }
@@ -237,9 +274,10 @@ globalThis.E1 = (() => {
   const STIME_DEFAULT = 25, STIME_MAX = 100, BPM_DEFAULT = 1200, BPM_MIN = 400, BPM_MAX = 3000;
   const LOOPER_DEFAULTS = { loopMode: 0, loopQuant: 0, loopLen: LOOP_LEN_DEFAULT, loopOdub: 0,
     loopStime: STIME_DEFAULT, loopSmode: 0, bpmX10: BPM_DEFAULT };
-  const FMT = 5, PROTO = 1, ABBR = 5; /* ABBR: the OLED grid's short label (format 5) */
-  const OFF_PAGES = 32, PAGE_SIZE = 16, OFF_CTLS = 224, CTL_SIZE = 80, DEST_SIZE = 24;
-  const BLOB_SIZE = OFF_CTLS + CTLS * CTL_SIZE; /* 15584 */
+  const FMT = 6, PROTO = 1, ABBR = 5; /* ABBR: the OLED grid's short label (format 5; Dest 2's: format 6) */
+  const OFF_PAGES = 32, PAGE_SIZE = 16, OFF_CTLS = 224, CTL_SIZE = 85, DEST_SIZE = 24;
+  const BLOB_SIZE = OFF_CTLS + CTLS * CTL_SIZE; /* 16544 */
+  const V5_CTL_SIZE = 80, V5_SIZE = OFF_CTLS + CTLS * V5_CTL_SIZE; /* 15584: formats 3-5 */
   const V1_CTL_SIZE = 48, V1_SIZE = OFF_CTLS + CTLS * V1_CTL_SIZE; /* 9440: format 1 */
   const V2_CTL_SIZE = 64, V2_SIZE = OFF_CTLS + CTLS * V2_CTL_SIZE; /* 12512: format 2 */
   const FILE_HDR = 20, CHUNK = 128, CHUNKS = Math.ceil(BLOB_SIZE / CHUNK);
@@ -413,7 +451,7 @@ globalThis.E1 = (() => {
       d0.type = T_CC7;
       d0.number = e + 1;
       s.ctls.push({ dest: [d0, blankDest()], label: "CC" + (e + 1), rgb: [0, 160, 255], push: PUSH_NONE,
-        accel: ACC_SCENE, flags: 0, label2: "", special: SP_NONE, abbr: "", pushCc: 0, pushCh: 0, pushPorts: 0, ancRamp: 0 });
+        accel: ACC_SCENE, flags: 0, label2: "", special: SP_NONE, abbr: "", abbr2: "", pushCc: 0, pushCh: 0, pushPorts: 0, ancRamp: 0 });
     }
     return s;
   }
@@ -473,6 +511,7 @@ globalThis.E1 = (() => {
       n += fixLabel(k, "label");
       n += fixLabel(k, "label2");
       n += fixLabel(k, "abbr", ABBR);
+      n += fixLabel(k, "abbr2", ABBR);
       n += clamp8(k, "push", 0, PUSH_COUNT - 1, PUSH_NONE);
       n += clamp8(k, "accel", 0, ACC_COUNT - 1, ACC_SCENE);
       n += clamp8(k, "flags", 0, CF_NO_RANDOM | CF_NO_SNAP, 0);
@@ -567,6 +606,7 @@ globalThis.E1 = (() => {
       putLabel(b, o + 64, k.label2);
       b[o + 74] = k.special & 255;
       putLabel(b, o + 75, k.abbr, ABBR);
+      putLabel(b, o + 80, k.abbr2, ABBR); /* format 6 */
     });
     return b;
   }
@@ -579,14 +619,14 @@ globalThis.E1 = (() => {
 
   const get16s = (b, o) => (get16(b, o) << 16) >> 16;
 
-  /* Blob of format fmt (1 to 5) -> { scene, fixed } (sanitized; fixed
+  /* Blob of format fmt (1 to 6) -> { scene, fixed } (sanitized; fixed
    * counts the clamped fields). Formats 1-2: store.h's conversion; 1-3:
    * phase 6's fields at their defaults, every knob in snapshots and Random;
    * 1-4: no short labels. */
   function decode(b, fmt = FMT) {
-    if (![1, 2, 3, 4, 5].includes(fmt)) throw new Error(`scene format ${fmt}: this editor knows formats 1 to 5`);
-    const v1 = fmt === 1, v4 = fmt >= 4, size = [V1_SIZE, V2_SIZE, BLOB_SIZE, BLOB_SIZE, BLOB_SIZE][fmt - 1];
-    const stride = [V1_CTL_SIZE, V2_CTL_SIZE, CTL_SIZE, CTL_SIZE, CTL_SIZE][fmt - 1];
+    if (![1, 2, 3, 4, 5, 6].includes(fmt)) throw new Error(`scene format ${fmt}: this editor knows formats 1 to 6`);
+    const v1 = fmt === 1, v4 = fmt >= 4, size = [V1_SIZE, V2_SIZE, V5_SIZE, V5_SIZE, V5_SIZE, BLOB_SIZE][fmt - 1];
+    const stride = [V1_CTL_SIZE, V2_CTL_SIZE, V5_CTL_SIZE, V5_CTL_SIZE, V5_CTL_SIZE, CTL_SIZE][fmt - 1];
     if (!b || b.length !== size) throw new Error(`scene data is ${b ? b.length : 0} bytes, not ${size}`);
     const s = { title: getLabel(b, 0), accel: b[10], txEntry: b[11], txPage: b[12], txPreset: b[13],
       pcChannel: b[15], bcastPorts: b[16],
@@ -619,6 +659,7 @@ globalThis.E1 = (() => {
       s.ctls.push({ dest, label: getLabel(b, l), rgb: [b[l + 10], b[l + 11], b[l + 12]],
         push: b[l + 13], accel: b[l + 14], flags: v4 ? b[l + 15] : 0, label2: fmt >= 3 ? getLabel(b, o + 64) : "",
         special: v4 ? b[o + 74] : SP_NONE, abbr: fmt >= 5 ? getLabel(b, o + 75, ABBR) : "",
+        abbr2: fmt >= 6 ? getLabel(b, o + 80, ABBR) : "",
         /* the CC push: dest 1's reserved bytes, 0 before Dec 11 */
         pushCc: v1 ? 0 : b[o + 21], pushCh: v1 ? 0 : b[o + 22], pushPorts: v1 ? 0 : b[o + 23],
         ancRamp: v1 ? 0 : b[o + 45] /* 0 before Dec 13 */ });
@@ -977,7 +1018,7 @@ globalThis.E1 = (() => {
         s.ctls.push({ dest: [dest(ta.length > 0 ? ta[0] : {}, where + " d1"), dest(ta.length > 1 ? ta[1] : {}, where + " d2")],
           label, rgb: oxRgb(get(en, "color", 0)), push: pa,
           accel: look(OX_ACCEL, mode, 10), flags: 0, label2: "", special: SP_NONE,
-          abbr: abbr !== label.slice(0, ABBR) ? abbr : "", /* stock's abbreviation, if it differs */
+          abbr: abbr !== label.slice(0, ABBR) ? abbr : "", abbr2: "", /* stock's abbreviation, if it differs */
           pushCc: 0, pushCh: 0, pushPorts: 0, ancRamp: 0 });
       }
     }
@@ -991,7 +1032,7 @@ globalThis.E1 = (() => {
     RND_GLIDE_MAX, RAMP_MAX,
     DISP_CUSTOM, DF_BIPOLAR, UNIT_LEN, LED_DEFAULT, BG_DEFAULT, LOOPER_DEFAULTS, LOOP_LEN_MAX, STIME_MAX,
     BPM_MIN, BPM_MAX,
-    PORT_ALL, FMT, PROTO, BLOB_SIZE, V1_SIZE, V2_SIZE, FILE_HDR, CHUNK, CHUNKS, CMD, ERR, ERR_TEXT, NAMES, PALETTE, LED_PALETTE,
+    PORT_ALL, FMT, PROTO, BLOB_SIZE, V1_SIZE, V2_SIZE, V5_SIZE, FILE_HDR, CHUNK, CHUNKS, CMD, ERR, ERR_TEXT, NAMES, PALETTE, LED_PALETTE,
     ledRgb, hexRgb, rgbHsv, hsvRgb, HARMONY, LIBRARY, SPREAD, scheme,
     typeMax, clone, blankDest, defaultScene, sanitize, encode, decode, valueText, crc32, seal, checkFile,
     pack7, unpack7, sysex, parse, parseHello, compatible, makeClient, hello, readBlob, writeBlob, stateReq,
@@ -1038,7 +1079,7 @@ globalThis.E1 = (() => {
   const hex = (rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
   const rgbOf = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
   /* a colour as the ring shows it (black = off: a dark track) */
-  const ledHex = (rgb) => { const l = X.ledRgb(rgb); return l ? hex(l) : "#2b2f36"; };
+  const ledHex = (rgb) => { const l = X.ledRgb(rgb); return l ? hex(l) : "#2c2a27"; };
   const range = (n) => Array.from({ length: n }, (_, i) => i);
   const cleanLabel = (s, len = X.LABEL) => s.replace(/[^\x20-\x7E]/g, "").slice(0, len);
 
@@ -1058,7 +1099,7 @@ globalThis.E1 = (() => {
   /* drafts from an older editor are an older format: convert (format 3
    * drafts are the size of format 4's and carry no "draftFmt") */
   const draftFmt = Number(ls.get("draftFmt", "3")) || 3;
-  const anyFmt = (b) => X.decode(b, b.length === X.V1_SIZE ? 1 : b.length === X.V2_SIZE ? 2 : draftFmt).scene;
+  const anyFmt = (b) => X.decode(b, b.length === X.V1_SIZE ? 1 : b.length === X.V2_SIZE ? 2 : b.length === X.BLOB_SIZE ? X.FMT : draftFmt).scene;
   try { const d = ls.get("draft", null); if (d) S.scene = anyFmt(b64d(d)); } catch { /* stale draft */ }
   try { const b = ls.get("base", null); if (b) S.base = X.encode(anyFmt(b64d(b))); } catch { /* ignore */ }
   if (!S.scene) S.scene = X.defaultScene();
@@ -1164,25 +1205,32 @@ globalThis.E1 = (() => {
   const chOpts = range(16).map((i) => [i + 1, "Channel " + (i + 1)]);
 
   /* ---- panels ---- */
-  /* The left panel's parts fold; each remembers whether it's open. */
-  const SECTS = { scene: 1, out: 1, leds: 0, looper: 0, page: 1 };
+  /* Both panels' parts fold; each remembers whether it's open (1 = open at first). */
+  const LEFT_SECTS = { scene: 1, out: 1, leds: 0, looper: 0, page: 1 };
+  const KNOB_SECTS = { knob: 1, behave: 1, dest1: 1, dest2: 1 };
+  const BULK_SECTS = { bcolour: 1, bbehave: 1, renum: 0, bdest1: 1, bdest2: 1 };
+  const SECTS = { ...LEFT_SECTS, ...KNOB_SECTS, ...BULK_SECTS };
   const sectOpen = (k) => ls.get("sect." + k, String(SECTS[k])) === "1";
   function sect(k, title, ...kids) {
     const d = h("details", { class: "sect", open: sectOpen(k) }, h("summary", {}, title), ...kids);
     d.ontoggle = () => ls.set("sect." + k, d.open ? "1" : "0");
     return d;
   }
-  function allSects(open) {
-    for (const k of Object.keys(SECTS)) ls.set("sect." + k, open ? "1" : "0");
-    renderScene();
+  /* a part built as [h3, ...rest]: the h3's text becomes the fold's title */
+  const fold = (k, [head, ...kids]) => sect(k, [...head.childNodes], ...kids);
+  function allSects(open, keys, again) {
+    for (const k of Object.keys(keys)) ls.set("sect." + k, open ? "1" : "0");
+    again();
   }
+  const sectBar = (keys, again) => h("div", { class: "sectbar" },
+    h("button", { class: "small", title: "Open every part", onclick: () => allSects(true, keys, again) }, "+ all"),
+    h("button", { class: "small", title: "Fold every part", onclick: () => allSects(false, keys, again) }, "− all"));
+  const panelHead = (title, keys, again) => h("div", { class: "phead" }, h("h2", {}, title), sectBar(keys, again));
 
   function renderScene() {
     const s = S.scene, pg = s.pages[S.page];
     fillPanel("scenePanel",
-      h("div", { class: "sectbar" },
-        h("button", { class: "small", title: "Open every part", onclick: () => allSects(true) }, "+ all"),
-        h("button", { class: "small", title: "Fold every part", onclick: () => allSects(false) }, "− all")),
+      panelHead("Settings", LEFT_SECTS, renderScene),
       sect("scene", "Scene",
       field("Title", txt(s.title, (v) => { s.title = v; changed(); })),
       field("Encoder mode", sel(accelOpts(false), s.accel,
@@ -1420,8 +1468,17 @@ globalThis.E1 = (() => {
     const out = [h("h3", {}, `Dest ${d + 1}`, note ? h("span", { class: "muted" }, " · " + note) : null),
       field("Type", sel(N.type.map((t, i) => [i, t]), x.type, (v) => { setType(x, v, S.sel); changed(); renderControl(); }))];
     if (!x.type) return out;
-    if (d === 1) out.push(field("Label", txt(k.label2, (v) => { k.label2 = v; changed(); }),
-      "Shown on the E16 while push has switched to Dest 2; empty = the knob's label."));
+    if (d === 1) {
+      const ab2 = txt(k.abbr2, (v) => { k.abbr2 = v; changed(); }, X.ABBR);
+      ab2.placeholder = (k.label2 || k.abbr || k.label).slice(0, X.ABBR);
+      const lb2 = txt(k.label2, (v) => { k.label2 = v; ab2.placeholder = (v || k.abbr || k.label).slice(0, X.ABBR); changed(); });
+      lb2.placeholder = k.label;
+      out.push(h("div", { class: "row" },
+        h("div", { class: "field", style: "flex: 2" }, h("label", {}, "Label"), lb2),
+        h("div", { class: "field", style: "flex: 1" }, h("label", {}, "Short (grid)"), ab2)),
+        h("div", { class: "hint", style: "margin: -6px 0 9px" },
+          "Shown on the E16 while push has switched to Dest 2. Empty = the knob's own label / short label."));
+    }
     const pv = h("div", { class: "preview" }), ancOut = h("div", { class: "hint" });
     const clash = h("div", { class: "hint warnline" });
     const refresh = () => {
@@ -1482,7 +1539,8 @@ globalThis.E1 = (() => {
     abbr.placeholder = k.label.slice(0, X.ABBR);
     const lab = txt(k.label, (v) => { k.label = v; abbr.placeholder = v.slice(0, X.ABBR); changed(); });
     fillPanel("ctlPanel",
-      h("h2", {}, `Page ${S.page + 1} · Knob ${S.sel + 1}`),
+      panelHead(`Page ${S.page + 1} · Knob ${S.sel + 1}`, KNOB_SECTS, renderControl),
+      sect("knob", "Knob",
       h("div", { class: "row" },
         h("div", { class: "field", style: "flex: 2" }, h("label", {}, "Label"), lab),
         h("div", { class: "field", style: "flex: 1" }, h("label", {}, "Short (grid)"), abbr)),
@@ -1490,8 +1548,8 @@ globalThis.E1 = (() => {
         "Label: up to 10 characters, shown big while turning. Short: the OLED grid's 5; empty = the label's first 5 (shown greyed)."),
       field("Colour", h("div", { class: "colrow" }, col, sw),
         "Rings show hue and saturation; below 75 % brightness a colour dims, black is off. Gradients and palettes: select 2+ knobs (Ctrl+A: the page)."),
-      field("Special", sel(N.special.map((t, i) => [i, t]), k.special, (v) => { setSpecial(k, v); changed(); renderControl(); })),
-      ...(k.special ? specialBox(k) : [
+      field("Special", sel(N.special.map((t, i) => [i, t]), k.special, (v) => { setSpecial(k, v); changed(); renderControl(); }))),
+      sect("behave", "Behaviour", ...(k.special ? specialBox(k) : [
         row(field("Push", sel(N.push.map((t, i) => [i, t]), k.push, (v) => { setPush(k, v, S.page); changed(); renderControl(); })),
           field("Encoder mode", sel(accelOpts(true),
             k.accel, (v) => { k.accel = v; changed(); renderControl(); }))),
@@ -1505,8 +1563,9 @@ globalThis.E1 = (() => {
         h("div", { class: "field" }, h("label", {}, "Takes part in"),
           chk(" Snapshots", !(k.flags & X.CF_NO_SNAP), (v) => { setIn(k, X.CF_NO_SNAP, v); changed(); }),
           chk(" Random", !(k.flags & X.CF_NO_RANDOM), (v) => { setIn(k, X.CF_NO_RANDOM, v); changed(); }),
-          h("div", { class: "hint" }, "On the E16: hold the page's Snapshot or Random knob and tap this one.")),
-        ...destBox(k, 0), ...destBox(k, 1)]));
+          h("div", { class: "hint" }, "On the E16: hold the page's Snapshot or Random knob and tap this one."))])),
+      k.special ? null : fold("dest1", destBox(k, 0)),
+      k.special ? null : fold("dest2", destBox(k, 1)));
   }
 
   /* in = the "not in" flag cleared */
@@ -1836,10 +1895,12 @@ globalThis.E1 = (() => {
     col.onchange = () => bulkApply("colour", () => ks.forEach((k) => { k.rgb = rgbOf(col.value); }));
     const sw = swatches((c) => bulkApply("colour", () => ks.forEach((k) => { k.rgb = rgbOf(c); })));
     fillPanel("ctlPanel",
-      h("h2", {}, `Page ${S.page + 1} · ${sl.length} knobs`),
+      panelHead(`Page ${S.page + 1} · ${sl.length} knobs`, BULK_SECTS, renderBulk),
       h("div", { class: "hint" }, `Knobs ${sl.map((s) => s.e + 1).join(", ")}. Ctrl+click adds or drops one, Shift+click a run, Esc: back to one. Ctrl+Z undoes.`),
+      sect("bcolour", "Colour",
       field("Colour", h("div", { class: "colrow" }, col, sw)),
-      schemeBox(sl),
+      schemeBox(sl)),
+      sect("bbehave", "Behaviour",
       row(field("Push", msel(N.push.map((t, i) => [i, t]), ks.map((k) => k.push), (v) => bulkApply("push", () => ks.forEach((k) => { if (!k.special || (v !== X.PUSH_SWAP && v !== X.PUSH_NEXT && !X.pushIsCc(v))) setPush(k, v, S.page); })))),
         field("Encoder mode", msel(accelOpts(true),
           ks.map((k) => k.accel), (v) => bulkApply("encoder mode", () => ks.forEach((k) => { if (!k.special || v < X.ACC_STEPS) k.accel = v; }))))),
@@ -1847,9 +1908,9 @@ globalThis.E1 = (() => {
         mchk(" Snapshots", ks.map((k) => !(k.flags & X.CF_NO_SNAP)),
           (v) => bulkApply("snapshots", () => ks.forEach((k) => setIn(k, X.CF_NO_SNAP, v)))),
         mchk(" Random", ks.map((k) => !(k.flags & X.CF_NO_RANDOM)),
-          (v) => bulkApply("random", () => ks.forEach((k) => setIn(k, X.CF_NO_RANDOM, v))))),
-      ...renumberBox(),
-      ...bulkDest(sl, 0), ...bulkDest(sl, 1));
+          (v) => bulkApply("random", () => ks.forEach((k) => setIn(k, X.CF_NO_RANDOM, v)))))),
+      fold("renum", renumberBox()),
+      fold("bdest1", bulkDest(sl, 0)), fold("bdest2", bulkDest(sl, 1)));
   }
 
   /* ---- undo (bulk edits, renumber, paste) ---- */

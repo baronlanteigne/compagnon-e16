@@ -153,6 +153,7 @@ static void encode_ctl(const e1_control_t *k, uint8_t *p)
     put_bytes(p + 64, k->label2, E1_LABEL_LEN);
     p[74] = k->special;
     put_bytes(p + 75, k->abbr, E1_ABBR_LEN);
+    put_bytes(p + 80, k->abbr2, E1_ABBR_LEN);
 }
 
 void e1_store_encode(const e1_scene_t *s, uint8_t *blob)
@@ -202,11 +203,12 @@ static void convert_dest(e1_dest_t *d)
 
 int e1_store_decode(const uint8_t *blob, uint32_t len, uint32_t fmt, e1_scene_t *s)
 {
-    static const uint32_t sizes[5] = {E1_BLOB_V1_SIZE, E1_BLOB_V2_SIZE, E1_BLOB_SIZE, E1_BLOB_SIZE, E1_BLOB_SIZE};
-    static const uint32_t strides[5] = {E1_BLOB_V1_CTL_SIZE, E1_BLOB_V2_CTL_SIZE, E1_BLOB_CTL_SIZE,
-                                        E1_BLOB_CTL_SIZE, E1_BLOB_CTL_SIZE};
-    if (fmt < 1u || fmt > 5u)
-        return E1_STORE_BAD_FORMAT; /* format 6 and up: convert here */
+    static const uint32_t sizes[6] = {E1_BLOB_V1_SIZE, E1_BLOB_V2_SIZE, E1_BLOB_V5_SIZE, E1_BLOB_V5_SIZE,
+                                      E1_BLOB_V5_SIZE, E1_BLOB_SIZE};
+    static const uint32_t strides[6] = {E1_BLOB_V1_CTL_SIZE, E1_BLOB_V2_CTL_SIZE, E1_BLOB_V5_CTL_SIZE,
+                                        E1_BLOB_V5_CTL_SIZE, E1_BLOB_V5_CTL_SIZE, E1_BLOB_CTL_SIZE};
+    if (fmt < 1u || fmt > 6u)
+        return E1_STORE_BAD_FORMAT; /* format 7 and up: convert here */
     int v4 = fmt >= 4u;
     int v1 = fmt == 1u;
     if (len != sizes[fmt - 1])
@@ -273,6 +275,8 @@ int e1_store_decode(const uint8_t *blob, uint32_t len, uint32_t fmt, e1_scene_t 
         k->special = v4 ? p[74] : (uint8_t)E1_SP_NONE;
         if (fmt >= 5u)
             get_bytes(k->abbr, p + 75, E1_ABBR_LEN);
+        if (fmt >= 6u)
+            get_bytes(k->abbr2, p + 80, E1_ABBR_LEN);
         if (fmt >= 3u)
             get_bytes(k->label2, p + 64, E1_LABEL_LEN);
         else

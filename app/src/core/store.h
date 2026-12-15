@@ -18,7 +18,7 @@
  *   32    pages, 12 x 16 B: title[10], channel, ports, rnd_amt (0 = 100),
  *                       rnd_glide (format 4), anc_ramp (Dec 13, was
  *                       reserved 0), reserved
- *   224   controls, 192 x 80 B (control c = page * 16 + encoder):
+ *   224   controls, 192 x 85 B (control c = page * 16 + encoder):
  *           +0   dest 1, 24 B: type, channel, ports, number, number2,
  *                display, min u16, max u16, anchor u16, dflags, disp_dec,
  *                disp_lo i16, disp_hi i16, unit[3], reserved[3]
@@ -29,10 +29,12 @@
  *           +24  dest 2, the same
  *           +48  label[10]   +58 rgb[3]   +61 push   +62 accel   +63 flags
  *           +64  label2[10]  +74 special (format 4)  +75 abbr[5] (format 5)
+ *           +80  abbr2[5] (format 6: Dest 2's short label)
  *           flags (format 4): E1_CF_NO_RANDOM, E1_CF_NO_SNAP
- *   15584 end
+ *   16544 end
  *
  * Older formats are read and converted:
+ *   3-5 (15584 B): 80-byte controls, no Dest 2 short label.
  *   1-4: no short labels (the grid shows the label's first characters).
  *   1-3: flags 0 (in Random and snapshots), no special knobs, screensaver
  *     10 min, Random 100 % / no glide (format 3's flags bit 0, "in Random",
@@ -65,14 +67,16 @@
 #include <stdint.h>
 #include "model.h"
 
-#define E1_FMT_VERSION 5u
+#define E1_FMT_VERSION 6u
 #define E1_BLOB_SCENE 0
 #define E1_BLOB_PAGES 32
 #define E1_BLOB_PAGE_SIZE 16
 #define E1_BLOB_CTLS 224
-#define E1_BLOB_CTL_SIZE 80
+#define E1_BLOB_CTL_SIZE 85
 #define E1_BLOB_DEST_SIZE 24
-#define E1_BLOB_SIZE (E1_BLOB_CTLS + E1_CONTROLS * E1_BLOB_CTL_SIZE) /* 15584 */
+#define E1_BLOB_SIZE (E1_BLOB_CTLS + E1_CONTROLS * E1_BLOB_CTL_SIZE) /* 16544 */
+#define E1_BLOB_V5_CTL_SIZE 80
+#define E1_BLOB_V5_SIZE (E1_BLOB_CTLS + E1_CONTROLS * E1_BLOB_V5_CTL_SIZE) /* 15584: formats 3-5 */
 #define E1_BLOB_V2_CTL_SIZE 64
 #define E1_BLOB_V2_SIZE (E1_BLOB_CTLS + E1_CONTROLS * E1_BLOB_V2_CTL_SIZE) /* 12512 */
 #define E1_BLOB_V1_CTL_SIZE 48
@@ -90,7 +94,7 @@ void e1_store_encode(const e1_scene_t *s, uint8_t *blob);
 /* Bytes off .. off + len - 1 of that blob, with no blob-sized buffer (the
  * editor's READ: the file buffer may be lent to the looper). */
 void e1_store_encode_part(const e1_scene_t *s, uint32_t off, uint32_t len, uint8_t *out);
-/* Blob of format fmt (1 to 3) -> scene, then sanitized. Returns E1_STORE_OK (or a
+/* Blob of format fmt (1 to 6) -> scene, then sanitized. Returns E1_STORE_OK (or a
  * positive count of clamped fields) or a negative E1_STORE_*; on failure
  * the scene is untouched. */
 int e1_store_decode(const uint8_t *blob, uint32_t len, uint32_t fmt, e1_scene_t *s);

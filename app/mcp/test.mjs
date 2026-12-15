@@ -93,6 +93,10 @@ ok(check(X, S.scene).conflicts.some((t) => t.startsWith("ch7 CC3:") && t.include
   "cc push: clash with a dest on its CC");
 await throws(() => S.edit("bad", () => editControl(X, S.scene, S.ctl(1, 3), { push: "cc_momentary" })), /push CC/, "cc push: not on a special knob");
 
+/* Dest 2's short label */
+S.edit("t", () => editControl(X, S.scene, S.ctl(8, 5), { push: "swap", label2: "Second", abbr2: "Sec" }));
+ok(controlView(X, S.scene, S.ctl(8, 5)).abbr2 === "Sec" && X.decode(X.encode(S.scene)).scene.ctls[116].abbr2 === "Sec", "abbr2");
+
 /* anchor ramp: the page's, a knob's own */
 S.edit("t", () => editPage(X, S.scene, 7, { anchorRamp: 1.5 }));
 ok(S.scene.pages[7].ancRamp === 15 && pageView(X, S.scene, 7).anchorRamp === 1.5, "anchor ramp: page");

@@ -42,7 +42,7 @@
  * the highlight spinning. Screensaver: an ouroboros, turning and drifting.
  * Random's amount / glide and the morph (its knob turned, or CC 112 / 114 /
  * 115, SysEx 15 / 16) show in the header only, lowercase ("random 120%",
- * "morph 37%" + a slider); while morphing, the members' cells show their
+ * "morph 37.0%" + a slider); while morphing, the members' cells show their
  * values.
  */
 #include "ui.h"
@@ -110,23 +110,34 @@ static char *put_ctl_label(char *p, const e1_ctl_t *c, int ctl)
     return put_label(p, k->label);
 }
 
-/* The OLED grid's label: the short label when one is set (and the control
- * isn't showing a Dest 2 label), else put_ctl_label(), trimmed by the cell. */
+/* The OLED grid's label: on Dest 2, its short label, else its label (if
+ * set); otherwise the short label when one is set, else put_ctl_label(),
+ * trimmed by the cell. */
 static char *put_grid_label(char *p, const e1_ctl_t *c, int ctl)
 {
     const e1_control_t *k = &c->scene->ctl[ctl];
-    if (k->abbr[0] && !(e1_ctl_shown_dest(c, ctl) == 1 && k->label2[0])) {
-        for (int i = 0; i < E1_ABBR_LEN && k->abbr[i]; i++)
-            *p++ = (k->abbr[i] >= 32 && k->abbr[i] < 127) ? k->abbr[i] : '?';
+    const char *a = k->abbr;
+    if (e1_ctl_shown_dest(c, ctl) == 1 && (k->abbr2[0] || k->label2[0]))
+        a = k->abbr2;
+    if (a[0]) {
+        for (int i = 0; i < E1_ABBR_LEN && a[i]; i++)
+            *p++ = (a[i] >= 32 && a[i] < 127) ? a[i] : '?';
         *p = 0;
         return p;
     }
     return put_ctl_label(p, c, ctl);
 }
 
+/* pos as a percentage with one decimal, two digits at least: "00.0%",
+ * "07.5%", "100.0%" (a morph has 16384 steps: CC 115 is 14-bit) */
 static char *put_pct(char *p, uint16_t pos)
 {
-    p = put_u(p, ((uint32_t)pos * 100u + E1_VMAX / 2) / E1_VMAX);
+    uint32_t t = ((uint32_t)pos * 1000u + E1_VMAX / 2) / E1_VMAX; /* tenths */
+    if (t < 100u)
+        *p++ = '0';
+    p = put_u(p, t / 10u);
+    *p++ = '.';
+    *p++ = (char)('0' + t % 10u);
     return put_s(p, "%");
 }
 
@@ -686,7 +697,7 @@ static int top_kind(const e1_view_t *v)
     return remote_live(v) ? v->rmt_kind : 0;
 }
 
-/* "random 120%", "random glide 1.5s", "morph 37%" + a slider (black on the
+/* "random 120%", "random glide 1.5s", "morph 37.0%" + a slider (black on the
  * header, A at its left end, B at its right, clear of the transport icon
  * and the unsaved dot); "morph: set A/B" until both are stored. */
 static void top_header(const e1_view_t *v, int kind)
@@ -723,7 +734,7 @@ static void top_header(const e1_view_t *v, int kind)
     }
     put_pct(put_s(line, "morph "), pos);
     header(line);
-    const int x0 = 66, x1 = W - 22;
+    const int x0 = 2 + text_width("morph 100.0%", 1, W) + 2, x1 = W - 22; /* clear of the widest text */
     fill(x0, 4, x1 - x0 + 1, 1, 0); /* the track */
     fill(x0, 2, 1, 5, 0);
     fill(x1, 2, 1, 5, 0);

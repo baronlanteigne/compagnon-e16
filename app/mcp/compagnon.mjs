@@ -98,6 +98,7 @@ export function controlView(X, s, c) {
   const v = { page: Math.floor(c / X.ENC) + 1, knob: (c % X.ENC) + 1, label: k.label };
   if (k.abbr) v.abbr = k.abbr;
   if (k.label2) v.label2 = k.label2;
+  if (k.abbr2) v.abbr2 = k.abbr2;
   Object.assign(v, { colour: hex(k.rgb), special: SPECIALS[k.special], push: PUSHES[k.push], accel: ACCELS[k.accel] });
   if (k.special === X.SP_NONE) {
     v.random = !(k.flags & X.CF_NO_RANDOM);
@@ -220,6 +221,7 @@ export function editControl(X, s, c, f) {
   if (f.label !== undefined) k.label = ascii(f.label, X.LABEL, what + ".label");
   if (f.abbr !== undefined) k.abbr = ascii(f.abbr, X.ABBR, what + ".abbr");
   if (f.label2 !== undefined) k.label2 = ascii(f.label2, X.LABEL, what + ".label2");
+  if (f.abbr2 !== undefined) k.abbr2 = ascii(f.abbr2, X.ABBR, what + ".abbr2");
   if (f.colour !== undefined) k.rgb = rgbIn(f.colour);
   if (f.special !== undefined) k.special = enumIn(SPECIALS, f.special, what + ".special");
   if (f.push !== undefined) {

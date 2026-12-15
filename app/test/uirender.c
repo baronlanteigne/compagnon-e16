@@ -349,7 +349,15 @@ int main(int argc, char **argv)
     e1_menu_turn(&m, 7, 0);
     frame(&v);
     v.menu = 0;
+    v.view = E1_VIEW_CONTROL;
+    v.touch_ctl = -1;
+    v.rmt_kind = E1_RMT_MORPH;                    /* 52: morph at 100 %: the widest header, "100.0%" */
+    v.rmt_ms = v.now_ms;
+    ctl.pos[28] = ctl.pos[29] = E1_VMAX;
+    frame(&v);
+    ctl.pos[28] = ctl.pos[29] = 901;              /* 53: "05.5%" */
+    frame(&v);
     fclose(out);
-    printf("uirender: 52 frames (bipolar knob %d)\n", bip + 1);
+    printf("uirender: 54 frames (bipolar knob %d)\n", bip + 1);
     return 0;
 }

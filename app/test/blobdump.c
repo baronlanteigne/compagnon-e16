@@ -149,6 +149,10 @@ static int dump(const char *dir)
     p6.ctl[6].dest[0].ramp = 1;                         /* its own: 0 s */
     p6.ctl[7].push = E1_PUSH_ANCHOR;
     p6.ctl[7].dest[0].ramp = E1_RAMP_MAX + 1;           /* 5 s */
+    p6.ctl[9].push = E1_PUSH_SWAP;                      /* Dest 2 short labels (format 6) */
+    memcpy(p6.ctl[9].label2, "second", 6);
+    memcpy(p6.ctl[9].abbr2, "Sec", 3);
+    memcpy(p6.ctl[10].abbr2, "VWXYZ", 5);
     if (e1_scene_sanitize(&p6)) {
         fprintf(stderr, "blobdump: phase 6 scene not clean\n");
         bad = 1;

@@ -133,6 +133,7 @@ typedef struct {
     char abbr[E1_ABBR_LEN];    /* the OLED grid's label (format 5); empty = label's first characters */
     uint8_t push_cc;  /* E1_PUSH_CC_*: the CC */
     uint8_t push_route;        /* ... its channel and ports: E1_ROUTE() */
+    char abbr2[E1_ABBR_LEN];   /* the grid's label while a SWAP knob is on Dest 2 (format 6); empty = label2's start */
 } e1_control_t;
 
 typedef struct {

@@ -295,6 +295,7 @@ int e1_scene_sanitize(e1_scene_t *s)
         n += sanitize_text(k->label, E1_LABEL_LEN);
         n += sanitize_text(k->label2, E1_LABEL_LEN);
         n += sanitize_text(k->abbr, E1_ABBR_LEN);
+        n += sanitize_text(k->abbr2, E1_ABBR_LEN);
         n += clamp8(&k->push, 0, E1_PUSH_COUNT - 1, E1_PUSH_NONE);
         n += clamp8(&k->accel, 0, E1_ACC_COUNT - 1, E1_ACC_SCENE);
         n += clamp8(&k->flags, 0, E1_CF_NO_RANDOM | E1_CF_NO_SNAP, 0);

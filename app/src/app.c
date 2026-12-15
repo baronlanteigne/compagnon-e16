@@ -34,7 +34,7 @@
  *
  * The file buffer (15.6 KB) is lent to the looper as more loop memory
  * whenever no file is loaded or saved and no editor Send is staged in it.
- * A save takes it back by moving loops into the looper's own 20 KB; if
+ * A save takes it back by moving loops into the looper's own 18 KB; if
  * they don't fit, the save waits (retried; leaving clears the loops). An
  * editor Send clears the loops at its start if they don't fit, as its
  * COMMIT would anyway; a Send that stops half way is dropped after
