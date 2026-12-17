@@ -49,8 +49,9 @@ static void frame(e1_view_t *v)
 
 int main(int argc, char **argv)
 {
-    if (argc != 2 || !(out = fopen(argv[1], "wb"))) {
-        fprintf(stderr, "usage: uirender <out.bin>\n");
+    int saver_only = argc == 3 && !strcmp(argv[2], "saver"); /* 32 screensaver frames, 1 s apart */
+    if ((argc != 2 && !saver_only) || !(out = fopen(argv[1], "wb"))) {
+        fprintf(stderr, "usage: uirender <out.bin> [saver]\n");
         return 2;
     }
     static e16_api_t api;
@@ -87,6 +88,15 @@ int main(int argc, char **argv)
 
     e1_view_t v = {.ctl = &ctl, .view = E1_VIEW_CONTROL, .touch_ctl = -1, .now_ms = 100000u,
                    .hold_touch = -1, .sp_held = -1, .preset_loaded = -1, .preset_hl = -1};
+    if (saver_only) {
+        v.saver = 1;
+        for (uint32_t t = 0; t < 32; t++) {
+            v.now_ms = t * 1000u;
+            frame(&v);
+        }
+        fclose(out);
+        return 0;
+    }
     frame(&v);                       /* 0: the grid */
     v.touch_ms = v.now_ms;
     int bip = -1;

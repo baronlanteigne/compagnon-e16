@@ -93,7 +93,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 - Presets: 16 slots, whole scene, `/apps/compagnon/preset01.bin`…`preset16.bin` (788 B each). A / B and preset names: `snaps.bin`, written on SysEx `SAVE` and on leaving.
 - Preset names: 5 chars a slot, from TD (SysEx `32`, `preset_name(3, 'Verse')`, `preset_names([...])`); presets view + flashes show them.
 - Control channel: CC `102`/`103` store A/B · `104`–`107` preset list (load / as A / as B / store) · `108` random (held: members, 0 = let go) · `112` amount ± · `113` list open/scroll · `114` morph ± · `115` morph `0–127`. SysEx `01` `02` `13`–`16` `32`. Map: `spec/midi-control.md`.
-- Screensaver: scene setting `0–60` min (def `10`): an ouroboros, turning and drifting; any knob, Shift or remote command (PC, CC 0 / 102–117 on the control channel, SysEx but `7E`) wakes it.
+- Screensaver: scene setting `0–60` min (def `10`): an ouroboros larger than the screen, drawn as an engraving (lit outline and shingled scales on dark, a head with brow, eye, fang and open jaws round its tail) sliding round a wavy loop that drifts and slowly changes shape, so the screen shows a part of it at a time; the encoder rings go dark too. Any knob, Shift or remote command (PC, CC 0 / 102–117 on the control channel, SysEx but `7E`) wakes it.
 
 ## OLED
 

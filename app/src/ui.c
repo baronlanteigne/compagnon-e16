@@ -39,7 +39,7 @@
  * knob held: members' rings white, the rest off, member cells inverted.
  * Presets view (Prst): P1-P16 ("--" empty), the loaded one underlined, the
  * CC 113 highlight inverted; rings: stored white, empty dim, loaded green,
- * the highlight spinning. Screensaver: an ouroboros, turning and drifting.
+ * the highlight spinning. Screensaver: an ouroboros, turning and drifting; the rings dark.
  * Random's amount / glide and the morph (its knob turned, or CC 112 / 114 /
  * 115, SysEx 15 / 16) show in the header only, lowercase ("random 120%",
  * "morph 37.0%" + a slider); while morphing, the members' cells show their
@@ -464,7 +464,11 @@ static void ring_members(const e1_view_t *v, uint32_t lit, uint32_t bg)
 void ui_leds(const e1_view_t *v)
 {
     uint32_t lit = lit_level(v->ctl->scene), bg = bg_level(v->ctl->scene, lit);
-    if (v->menu) {
+    if (v->saver) {
+        uint8_t *p = &led_now[0][0][0]; /* the screensaver: the rings dark too */
+        for (unsigned i = 0; i < sizeof led_now; i++)
+            p[i] = 0;
+    } else if (v->menu) {
         ring_menu(v, lit, bg);
     } else if (v->hold) {
         ring_hold(v, lit, bg);
@@ -1049,9 +1053,16 @@ static void oled_presets(const e1_view_t *v)
 
 /* ---- the screensaver: an ouroboros, turning, drifting ---- */
 
-#define OURO_R 21          /* the ring's radius, px */
-#define OURO_GAP 48        /* the tail's tip, ahead of the head (a turn = 1024): in the mouth */
-#define OURO_TURN_MS 14000u
+/* Larger than the screen: a wavy loop (~60-150 px across) that drifts and
+ * slowly changes shape, the snake sliding along it; the screen shows a
+ * part at a time, big enough for its scales. */
+#define OURO_N 64            /* the loop's samples, round its centre */
+#define OURO_R0 (56 * 16)    /* its mean radius, 1/16 px */
+#define OURO_GAP 3072        /* the tail's tip, ahead of the head (the loop = 65536): in the mouth */
+#define OURO_NECK 168        /* the body's half width at the neck, 1/16 px (10.5 px) */
+#define OURO_TIP 40
+#define OURO_LAP_MS 30000u   /* once round the loop */
+#define HU(x) ((x) * 21 / 2)  /* the head's units: the neck's half width / 16, 1/16 px */
 
 /* sin(a) * 1024, a turn = 1024 (Bhaskara I's approximation, within 0.2 %). */
 static int32_t isin(int32_t a)
@@ -1065,84 +1076,268 @@ static int32_t isin(int32_t a)
     return neg ? -s : s;
 }
 
-/* (x, y) moved d along angle a; all in 1/16 px. */
-static void move16(int32_t *x, int32_t *y, int32_t d, int32_t a)
+/* atan2(y, x), a turn = 65536 (within ~0.2 deg). */
+static int32_t iatan2(int32_t y, int32_t x)
 {
-    *x += d * isin(a + 256) / 1024;
-    *y += d * isin(a) / 1024;
+    int32_t ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, a;
+    if (!ax && !ay)
+        return 0;
+    int steep = ay > ax;
+    int32_t t = steep ? ax * 4096 / ay : ay * 4096 / ax; /* tan, Q12, 0..1 */
+    a = (8192 * t + 2847 * (t * (4096 - t) / 4096)) / 4096;
+    if (steep)
+        a = 16384 - a;
+    if (x < 0)
+        a = 32768 - a;
+    return (y < 0 ? -a : a) & 0xFFFF;
 }
 
-/* A disc, centre and radius in 1/16 px (a pixel's centre at +8). */
-static void disc16(int32_t x, int32_t y, int32_t r, int on)
+static uint32_t isqrt(uint32_t n)
 {
-    for (int32_t py = (y - r) >> 4; py <= (y + r) >> 4; py++)
-        for (int32_t px = (x - r) >> 4; px <= (x + r) >> 4; px++) {
-            int32_t dx = px * 16 + 8 - x, dy = py * 16 + 8 - y;
-            if (dx * dx + dy * dy <= r * r)
-                pixel((int)px, (int)py, on);
+    uint32_t r = 0, b = 1u << 30;
+    while (b > n)
+        b >>= 2;
+    while (b) {
+        if (n >= r + b) {
+            n -= r + b;
+            r = (r >> 1) + b;
+        } else {
+            r >>= 1;
         }
+        b >>= 2;
+    }
+    return r;
 }
 
-/* The body's radius s behind the head (1/16 px): 3.25 px at the neck, thin at the tail. */
-static int32_t ouro_r(int32_t s)
+/* One pixel of the body, drawn as an engraving: dark, the scales' free
+ * edges lit, shingled from the head back. 4 rows round the visible half,
+ * packed toward the sides as on a cylinder; smaller toward the tail.
+ * a: along the body from the head, v: across (-w..w), w: the half width;
+ * all 1/16 px. */
+static int ouro_skin(int32_t a, int32_t v, int32_t w)
 {
-    const int32_t L = 1024 - OURO_GAP;
-    return 12 + 40 * (L - s) / L;
+    int32_t c = v * 1024 / w, c4 = (c * c >> 10) * (c * c >> 10) >> 10;
+    int32_t s = c + c4 * c / 1024 * 584 / 1024 + 1608; /* ~ asin: round the body, 0..3216 */
+    int32_t k = s / 804;                         /* the row */
+    k = k > 3 ? 3 : k;
+    int32_t e = (s - k * 804 - 402) * 1024 / 402; /* across the row, -1024..1024 */
+    e = e < 0 ? -e : e;
+    int32_t rh = 402 * w / (1024 + 2918 * c4 / 1024); /* half a row, 1/16 px */
+    int32_t p = w * 3 / 5;                       /* a scale's length */
+    if (p < 48)
+        p = 48;
+    int32_t ar = p * 5 / 8;                      /* its round edge: half an ellipse, ar along, the row across */
+    int32_t du = (a + (k & 1) * p / 2 + 4096 * p) % p - (p - ar);
+    if (du < 0)
+        return 0;
+    du = du * 1024 / ar;
+    int32_t n = (int32_t)isqrt((uint32_t)(du * du + e * e)) - 820, th = 12 * 2048 / (ar + rh);
+    return n > -th && n < th;
 }
 
-/* The body from s0 behind the head to the tail's tip. */
-static void ouro_body(int32_t cx, int32_t cy, int32_t h, int32_t s0)
+/* The loop this frame: its radius r (1/16 px) at angle i * 1024 / OURO_N
+ * round the centre, how much of a step across it is a step out (nf, Q10:
+ * r / |r, r'|), and the length along it from angle 0 (len, 1/16 px). */
+typedef struct {
+    int32_t cx, cy;          /* the centre, 1/16 px */
+    int16_t r[OURO_N + 1], nf[OURO_N + 1], len[OURO_N + 1];
+    int32_t rin, rout;       /* no body nearer the centre / farther than these */
+    int32_t total;           /* round the loop, 1/16 px */
+} ouro_t;
+
+/* The loop's radius at angle a (a turn = 1024), time t: three slow waves. */
+static int32_t ouro_rad(int32_t a, uint32_t t)
 {
-    for (int32_t s = s0; s <= 1024 - OURO_GAP; s += 6) {
-        int32_t x = cx, y = cy;
-        move16(&x, &y, OURO_R * 16, h - s);
-        disc16(x, y, ouro_r(s), 1);
+    return OURO_R0 + (9 * 16 * isin(a + (int32_t)(t / 97u)) + 13 * 16 * isin(2 * a + (int32_t)(t / 61u)) +
+                      8 * 16 * isin(3 * a - (int32_t)(t / 43u))) / 1024;
+}
+
+static void ouro_shape(ouro_t *o, uint32_t t)
+{
+    o->cx = 64 * 16 + 36 * 16 * isin((int32_t)(t / 47u)) / 1024;
+    o->cy = 32 * 16 + 26 * 16 * isin((int32_t)(t / 31u)) / 1024;
+    int32_t rmin = 1 << 20, rmax = 0, nfmin = 1024;
+    for (int i = 0; i <= OURO_N; i++)
+        o->r[i] = (int16_t)ouro_rad(i * 1024 / OURO_N, t);
+    int32_t len = 0, mp = 0;
+    for (int i = 0; i <= OURO_N; i++) {
+        int32_t r = o->r[i];
+        int32_t d = o->r[i < OURO_N ? i + 1 : 1] - o->r[i > 0 ? i - 1 : OURO_N - 1];
+        int32_t dr = d * OURO_N / 2 * 163 / 1024;        /* dr / d(angle in radians): / (2 * 2 pi / N) */
+        int32_t m = (int32_t)isqrt((uint32_t)(r * r + dr * dr));
+        o->nf[i] = (int16_t)(r * 1024 / m);
+        if (i > 0) /* a step's length: the mean of both ends' |r, r'| times 2 pi / N */
+            len += (mp + m) * 3217 / 1024 / OURO_N;
+        o->len[i] = (int16_t)len;
+        mp = m;
+        rmin = r < rmin ? r : rmin;
+        rmax = r > rmax ? r : rmax;
+        nfmin = o->nf[i] < nfmin ? o->nf[i] : nfmin;
+    }
+    o->total = o->len[OURO_N];
+    int32_t across = HU(20) * 1024 / nfmin + 16; /* the head's half width */
+    o->rin = rmin - across;
+    o->rin = o->rin < 0 ? 0 : o->rin;
+    o->rout = rmax + across;
+}
+
+/* Linear between samples; a: a turn = 65536. */
+static int32_t ouro_at(const int16_t *tab, int32_t a)
+{
+    int32_t i = a * OURO_N >> 16, f = (a * OURO_N) & 0xFFFF;
+    return tab[i] + ((tab[i + 1] - tab[i]) * f >> 16);
+}
+
+/* The angle (a turn = 65536) where the length along the loop is l. */
+static int32_t ouro_angle(const ouro_t *o, int32_t l)
+{
+    int i = 0;
+    while (i < OURO_N - 1 && o->len[i + 1] <= l)
+        i++;
+    int32_t step = o->len[i + 1] - o->len[i];
+    return i * (65536 / OURO_N) + (step ? (l - o->len[i]) * (65536 / OURO_N) / step : 0);
+}
+
+/* The loop's point l along it, 1/16 px. */
+static void ouro_point(const ouro_t *o, int32_t l, int32_t *x, int32_t *y)
+{
+    int32_t a = ouro_angle(o, l), r = ouro_at(o->r, a);
+    *x = o->cx + r * isin((a >> 6) + 256) / 1024;
+    *y = o->cy + r * isin(a >> 6) / 1024;
+}
+
+/* The head, drawn as the body: its outline traced from profiles across it
+ * (half units of the neck's half width / 8: 21 / 2 1/16 px), front to back
+ * along x, out (the loop's outside) along y. */
+static const int8_t head_top[][2] = {{-8, 16}, {2, 19}, {12, 22}, {22, 22}, {32, 18}, {41, 12}, {47, 9}, {50, 6}};
+static const int8_t head_lip[][2] = {{24, 1}, {40, 3}, {50, 4}};                      /* the upper jaw's lip */
+static const int8_t head_low[][2] = {{24, 1}, {42, -8}};                              /* the lower jaw's */
+static const int8_t head_bot[][2] = {{-8, -16}, {2, -19}, {14, -22}, {28, -19}, {42, -13}};
+
+/* A profile's y at x, held flat past its ends; 1/16 px. */
+static int32_t head_at(const int8_t (*t)[2], int n, int32_t x)
+{
+    if (x <= HU(t[0][0]))
+        return HU(t[0][1]);
+    for (int i = 1; i < n; i++)
+        if (x <= HU(t[i][0])) {
+            int32_t x0 = HU(t[i - 1][0]), y0 = HU(t[i - 1][1]), x1 = HU(t[i][0]), y1 = HU(t[i][1]);
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+        }
+    return HU(t[n - 1][1]);
+}
+#define HEAD_AT(t, x) head_at(t, (int)(sizeof t / sizeof t[0]), x)
+
+static int head_fang(int32_t x, int32_t y)
+{
+    int32_t dx = x - HU(40);
+    dx = dx < 0 ? -dx : dx;
+    return dx < HU(2) && y < HEAD_AT(head_lip, x) && y > HU(-3) + dx * 3;
+}
+
+/* Inside the head (not its open mouth)? Past its back, as at its back. */
+static int head_in(int32_t x, int32_t y)
+{
+    if (x > HU(50) || y > HEAD_AT(head_top, x))
+        return 0;
+    if (x <= HU(24))
+        return y >= HEAD_AT(head_bot, x);
+    if (y >= HEAD_AT(head_lip, x) || head_fang(x, y))
+        return 1;                                    /* the upper jaw, its fang */
+    return x <= HU(42) && y >= HEAD_AT(head_bot, x) && y <= HEAD_AT(head_low, x);
+}
+
+static int head_near(int32_t x, int32_t y, int32_t cx, int32_t cy, int32_t r)
+{
+    return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
+}
+
+/* One pixel of the head: x ahead of its back, y out; 1/16 px. Dark,
+ * outlined; an eye under a heavy brow, a nostril, the lip scales, a fang;
+ * the body's scales on its neck. */
+static int head_px(int32_t x, int32_t y)
+{
+    const int32_t ex = HU(20), ey = HU(10); /* the eye */
+    if (!head_in(x + 16, y) || !head_in(x - 16, y) || !head_in(x, y + 16) || !head_in(x, y - 16) || head_fang(x, y))
+        return 1;
+    if (head_near(x, y, ex, ey, HU(3)))
+        return 1; /* the pupil */
+    if (head_near(x, y, ex, ey, HU(6)))
+        return !head_near(x, y, ex, ey, HU(5)); /* the eye's ring */
+    if (head_near(x, y, ex, ey, HU(10)) && y > ey + HU(2))
+        return !head_near(x, y, ex, ey, HU(8)); /* the brow */
+    if (head_near(x, y, ex, ey, HU(8)))
+        return 0;
+    int32_t m = y - HU(1) - (x - HU(24)) * 3 / 10;
+    if (x > HU(12) && x <= HU(24) && m > -12 && m < 12)
+        return 1; /* the mouth's corner, running back */
+    if (head_near(x, y, HU(45), HU(7), HU(1)))
+        return 1; /* the nostril */
+    if (head_near(x, y, HU(45), HU(7), HU(3)))
+        return 0;
+    int32_t lip = HEAD_AT(head_lip, x), low = HEAD_AT(head_low, x);
+    if (x > HU(26) && y > lip && y < lip + HU(4))
+        return y > lip + HU(3) || (x % HU(5)) < 12; /* the lip scales */
+    if (x < HU(10)) /* the neck: the body's scales */
+        return y > 16 - OURO_NECK && y < OURO_NECK - 16 && ouro_skin(-x, y, OURO_NECK);
+    if (y < (x < HU(24) ? HU(1) + (x - HU(24)) * 3 / 10 : low)) /* the cheek and jaw: hatched along the jaw */
+        return (y - HEAD_AT(head_bot, x)) % HU(4) < 12 && x % HU(9) > 16;
+    return 0;
+}
+
+/* The snake: the head (at lh along the loop) leading, aimed at the tail's
+ * tip, which it holds in its mouth; the body behind; 1/16 px. */
+static void ouro_draw(const ouro_t *o, int32_t lh)
+{
+    const int32_t body = o->total - o->total * OURO_GAP / 65536;
+    int32_t hx, hy, tx, ty;
+    ouro_point(o, lh, &hx, &hy);
+    ouro_point(o, (lh + o->total - body) % o->total, &tx, &ty);
+    int32_t f = iatan2(ty - hy, tx - hx) >> 6, hc = isin(f + 256), hs = isin(f);
+    for (int py = 0; py < H; py++) {
+        int32_t dy = py * 16 + 8 - o->cy;
+        for (int px = 0; px < W; px++) {
+            int32_t ux = px * 16 + 8 - hx, uy = py * 16 + 8 - hy; /* the head's frame */
+            if (ux > -HU(52) && ux < HU(52) && uy > -HU(52) && uy < HU(52)) {
+                int32_t x = (ux * hc + uy * hs) / 1024, y = (ux * hs - uy * hc) / 1024;
+                if (x >= HU(-10) && head_in(x, y)) {
+                    pixel(px, py, head_px(x, y));
+                    continue;
+                }
+            }
+            if (dy > o->rout || dy < -o->rout)
+                continue;
+            int32_t dx = px * 16 + 8 - o->cx;
+            int32_t d2 = dx * dx + dy * dy;
+            if (d2 < o->rin * o->rin || d2 > o->rout * o->rout)
+                continue;
+            int32_t a = iatan2(dy, dx);
+            int32_t sl = lh - ouro_at(o->len, a); /* behind the head, along the loop */
+            if (sl < 0)
+                sl += o->total;
+            int32_t v = ((int32_t)isqrt((uint32_t)d2) - ouro_at(o->r, a)) * ouro_at(o->nf, a) / 1024;
+            if (sl > body)
+                continue;
+            int32_t q = sl * 1024 / body; /* thick most of the way, thin toward the tail: 1 - q^2 */
+            int32_t w = OURO_NECK - (OURO_NECK - OURO_TIP) * (q * q / 1024) / 1024;
+            if (v <= -w || v >= w)
+                continue;
+            int on = w < 40 || v <= 28 - w || v >= w - 16; /* the outline, heavier inside; the tail's end solid */
+            pixel(px, py, on || (w >= 56 && ouro_skin(sl, v, w)));
+        }
     }
 }
 
-/* A disc fwd ahead of the head and out from the ring's centre (1/16 px). */
-static void head_disc(int32_t hx, int32_t hy, int32_t h, int32_t fwd, int32_t out, int32_t r, int on)
-{
-    move16(&hx, &hy, fwd, h + 256);
-    move16(&hx, &hy, out, h);
-    disc16(hx, hy, r, on);
-}
-
-/* A jaw: discs from (f0, o0) to (f1, o1), radius r0 to r1 (1/16 px, as head_disc). */
-static void head_jaw(int32_t hx, int32_t hy, int32_t h, int32_t f0, int32_t o0, int32_t f1, int32_t o1, int32_t r0,
-                     int32_t r1)
-{
-    for (int32_t i = 0; i <= 8; i++)
-        head_disc(hx, hy, h, f0 + (f1 - f0) * i / 8, o0 + (o1 - o0) * i / 8, r0 + (r1 - r0) * i / 8, 1);
-}
-
-/* A snake round a ring, its tail's tip in its open mouth; it turns once
- * in 14 s and the ring drifts (48 s across, 32 s up and down) so no pixel
+/* A snake round a wavy loop, its tail's tip in its open mouth: it slides
+ * round once in 30 s while the loop drifts (48 s across, 32 s up and down)
+ * and changes shape (waves of 1-3 a turn, ~40-100 s each), so no pixel
  * stays lit. Angles grow clockwise on the screen; the head leads. */
 static void oled_saver(const e1_view_t *v)
 {
     uint32_t t = v->now_ms;
-    int32_t cx = 64 * 16 + 32 * 16 * isin((int32_t)(t / 47u)) / 1024;
-    int32_t cy = 32 * 16 + 4 * 16 * isin((int32_t)(t / 31u)) / 1024;
-    int32_t h = (int32_t)((t % OURO_TURN_MS) * 1024u / OURO_TURN_MS);
-    ouro_body(cx, cy, h, 0);
-    for (int32_t s = 30;; s += 12) { /* scales: dark dots in a zigzag down the thick half */
-        int32_t r = ouro_r(s);
-        if (r < 30)
-            break;
-        int32_t x = cx, y = cy;
-        move16(&x, &y, OURO_R * 16 + ((s / 12) & 1 ? r / 2 : -r / 2), h - s);
-        pixel((int)(x >> 4), (int)(y >> 4), 0);
-    }
-    int32_t hx = cx, hy = cy;
-    move16(&hx, &hy, OURO_R * 16, h);
-    head_disc(hx, hy, h, 0, 0, 100, 0);   /* a dark collar sets the head off the neck */
-    head_disc(hx, hy, h, 0, 0, 80, 1);    /* the head */
-    head_jaw(hx, hy, h, 48, 20, 140, 52, 28, 14);   /* the jaws, open round the tail */
-    head_jaw(hx, hy, h, 48, -36, 124, -76, 24, 12);
-    head_disc(hx, hy, h, 68, -8, 14, 0);  /* the back of the mouth */
-    head_disc(hx, hy, h, 4, 36, 18, 0);   /* the eye, on the outer side */
-    ouro_body(cx, cy, h, 1024 - OURO_GAP - 48); /* the tail's tip, in the mouth */
+    ouro_t loop, *o = &loop;
+    ouro_shape(o, t);
+    ouro_draw(o, (int32_t)((uint64_t)(t % OURO_LAP_MS) * (uint32_t)o->total / OURO_LAP_MS));
 }
 
 void ui_oled(const e1_view_t *v)

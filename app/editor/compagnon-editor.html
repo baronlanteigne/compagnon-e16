@@ -1319,7 +1319,7 @@ globalThis.E1 = (() => {
       field("Background", slider(s.bgLevel, 0, 100, (v) => { s.bgLevel = v; changed(); }),
         "The unlit part of the rings, relative to the brightness above. Lower = more contrast; 0 = off."),
       field("Screensaver (minutes)", num(s.ssaver, 0, X.SSAVER_MAX, (v) => { s.ssaver = v; changed(); }),
-        "An ouroboros on the OLED after this long untouched (1–60); 0 = off. Any knob or Shift wakes it.")),
+        "An ouroboros on the OLED, the rings dark, after this long untouched (1–60); 0 = off. Any knob or Shift wakes it.")),
       sect("looper", "Looper", ...looperFields(s)),
       sect("page", `Page ${S.page + 1}`,
       field("Title", txt(pg.title, (v) => { pg.title = v; changed(); })),
