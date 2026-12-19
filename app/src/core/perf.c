@@ -134,6 +134,7 @@ void e1_perf_remap(e1_perf_t *P)
     P->g_page = -1;
     P->g_mask = 0;
     P->r_mask = 0;
+    P->way.page = -1;
     for (int pg = 0; pg < E1_PAGES; pg++) {
         int k = e1_perf_special(s, pg, E1_KIND_SNAP);
         if (k >= 0) /* a new Snapshot knob takes the page's morph position */
@@ -154,24 +155,99 @@ void e1_perf_init(e1_perf_t *P, e1_ctl_t *ctl, uint32_t seed, uint32_t now_ms)
 
 /* ---- snapshots ---- */
 
-static uint32_t morph_apply(e1_perf_t *P, int pg)
+#define ECHO_MS 250u /* a host that sends CCs back is at most this late */
+
+/* a + (b - a) * n / of, rounded (0 <= n <= of <= E1_VMAX). */
+static uint16_t part(int32_t a, int32_t b, int32_t n, int32_t of)
+{
+    int32_t num = (b - a) * n;
+    return (uint16_t)(a + (num + (num >= 0 ? of / 2 : -(of / 2))) / of);
+}
+
+/* 1 if position p sends a value from p0's to p1's: on every active dest of
+ * the slot (all), or on one of them. */
+static int sends_within(const e1_scene_t *s, int slot, uint16_t p, uint16_t p0, uint16_t p1, int all)
+{
+    int c = slot >> 1, first = 0, last = 1;
+    if (is_swap(s, c))
+        first = last = slot & 1;
+    for (int d = first; d <= last; d++) {
+        if (!e1_dest_active(s, c, d))
+            continue;
+        const e1_dest_t *x = &s->ctl[c].dest[d];
+        uint16_t v = e1_pos_to_out(x, e1_ctl_snap(s, c, p)), v0 = e1_pos_to_out(x, e1_ctl_snap(s, c, p0)),
+                 v1 = e1_pos_to_out(x, e1_ctl_snap(s, c, p1));
+        if ((v0 <= v1 ? v >= v0 && v <= v1 : v >= v1 && v <= v0) != all)
+            return !all;
+    }
+    return all;
+}
+
+/* Where page slot i is for the morph. A host sending our CCs back puts it
+ * on an output value's position, and late ones where it was a moment ago:
+ * that isn't a move, it's still where the last step left it. */
+static uint16_t way_at(const e1_perf_t *P, int slot, int i)
+{
+    const e1_way_t *w = &P->way;
+    uint16_t p = P->ctl->pos[slot], q = w->seen[i];
+    if (w->page != slot / PS || e1_bit(P->ctl->moved, slot))
+        return p;
+    if (sends_within(P->ctl->scene, slot, p, q, q, 0) ||
+        (P->now_ms - w->ms < ECHO_MS && sends_within(P->ctl->scene, slot, p, w->from[i], q, 0)))
+        return q;
+    return p;
+}
+
+/* Page pg's morph went from m0 to P->morph[pg]. */
+static uint32_t morph_apply(e1_perf_t *P, int pg, uint16_t m0)
 {
     const e1_scene_t *s = P->ctl->scene;
-    int64_t m = P->morph[pg];
-    uint32_t ev = 0;
-    for (int e = 0; e < E1_ENCODERS; e++) {
-        int c = pg * E1_ENCODERS + e;
-        if (!e1_perf_member(s, c, E1_KIND_SNAP))
+    e1_way_t *w = &P->way;
+    const uint16_t *a = &P->snaps.ab[0][pg * PS], *b = &P->snaps.ab[1][pg * PS];
+    int32_t m = P->morph[pg];
+    int up = m > m0, start = w->page != pg || w->up != up;
+    uint16_t at[PS];
+    uint32_t in = 0, ev = 0; /* in: the members' page slots */
+    for (int i = 0; i < PS; i++) {
+        int c = pg * E1_ENCODERS + (i >> 1);
+        if (!e1_perf_member(s, c, E1_KIND_SNAP) || ((i & 1) && !is_swap(s, c)))
             continue;
+        in |= 1u << i;
         ramp_drop(P, c);
-        for (int d = 0; d <= is_swap(s, c); d++) {
-            int slot = c * 2 + d;
-            int32_t a = P->snaps.ab[0][slot], b = P->snaps.ab[1][slot];
-            int64_t num = (int64_t)(b - a) * m;
-            int32_t v = a + (int32_t)((num + (num >= 0 ? E1_VMAX / 2 : -(int64_t)(E1_VMAX / 2))) / E1_VMAX);
-            ev |= e1_ctl_set_pos(P->ctl, c, d, (uint16_t)v);
+        at[i] = way_at(P, pg * PS + i, i);
+        start |= at[i] != w->seen[i];
+    }
+    if (start) {
+        w->page = (int8_t)pg;
+        w->up = (uint8_t)up;
+        w->m = m0;
+        w->off = 0;
+        for (int i = 0; i < PS; i++) {
+            if (!(in >> i & 1u))
+                continue;
+            int slot = pg * PS + i;
+            uint16_t l = part(a[i], b[i], m0, (int32_t)E1_VMAX);
+            w->from[i] = at[i];
+            /* less than one output value off it, sends nothing new: on it */
+            if (at[i] != l && (e1_bit(P->ctl->moved, slot) || !sends_within(s, slot, at[i], l, l, 1)))
+                w->off |= 1u << i;
         }
     }
+    for (int i = 0; i < PS; i++) {
+        if (!(in >> i & 1u))
+            continue;
+        uint16_t v = !(w->off >> i & 1u) ? part(a[i], b[i], m, (int32_t)E1_VMAX)
+                     : up                ? part(w->from[i], b[i], m - w->m, (int32_t)E1_VMAX - w->m)
+                                         : part(w->from[i], a[i], w->m - m, w->m);
+        ev |= e1_ctl_set_pos(P->ctl, pg * E1_ENCODERS + (i >> 1), i & 1, v);
+    }
+    for (int i = 0; i < PS; i++) { /* after all of them: linked knobs move each other */
+        if (!(in >> i & 1u))
+            continue;
+        w->seen[i] = P->ctl->pos[pg * PS + i];
+        e1_bit_clr(P->ctl->moved, pg * PS + i);
+    }
+    w->ms = P->now_ms;
     return ev;
 }
 
@@ -184,6 +260,7 @@ uint32_t e1_snap_store(e1_perf_t *P, int page, int which)
         P->snaps.ab[which][page * PS + i] = P->ctl->pos[page * PS + i];
     P->snaps.set[page] |= which ? E1_SNAP_B : E1_SNAP_A;
     P->snaps_dirty = 1;
+    P->way.page = -1;
     uint16_t m = which ? (uint16_t)E1_VMAX : 0; /* at that end: nothing moves */
     P->morph[page] = P->applied[page] = m;
     return put_special(P, e1_perf_special(P->ctl->scene, page, E1_KIND_SNAP), m) | E1_EV_VALUES;
@@ -198,6 +275,7 @@ void e1_snap_from(e1_perf_t *P, int page, int which, const uint16_t *pos)
         P->snaps.ab[which][page * PS + i] = pos[page * PS + i];
     P->snaps.set[page] |= which ? E1_SNAP_B : E1_SNAP_A;
     P->snaps_dirty = 1;
+    P->way.page = -1;
 }
 
 uint16_t e1_snap_pos(const e1_perf_t *P, int page)
@@ -358,6 +436,7 @@ void e1_perf_toggle(e1_perf_t *P, int ctl, int kind)
         return;
     P->ctl->scene->ctl[ctl].flags ^= flag_of(kind);
     P->edited = 1;
+    P->way.page = -1;
 }
 
 void e1_perf_toggle_page(e1_perf_t *P, int page, int kind)
@@ -379,6 +458,7 @@ void e1_perf_toggle_page(e1_perf_t *P, int page, int kind)
             k->flags &= (uint8_t)~flag_of(kind);
     }
     P->edited = 1;
+    P->way.page = -1;
 }
 
 /* ---- the pass ---- */
@@ -393,9 +473,10 @@ uint32_t e1_perf_service(e1_perf_t *P, uint32_t now_ms)
         if (k >= 0)
             P->morph[pg] = P->ctl->pos[k * 2];
         if (P->morph[pg] != P->applied[pg]) {
+            uint16_t m0 = P->applied[pg];
             P->applied[pg] = P->morph[pg];
             if ((P->snaps.set[pg] & (E1_SNAP_A | E1_SNAP_B)) == (E1_SNAP_A | E1_SNAP_B))
-                ev |= morph_apply(P, pg);
+                ev |= morph_apply(P, pg, m0);
         }
         int r = e1_perf_special(s, pg, E1_KIND_RAND);
         if (r >= 0) {
@@ -457,6 +538,7 @@ void e1_snaps_seal(e1_perf_t *P)
 int e1_snaps_check(e1_perf_t *P, int len)
 {
     uint32_t seq, fmt;
+    P->way.page = -1;
     int ok = (len == (int)sizeof P->snaps || len == (int)E1_SNAP_V1_SIZE) &&
              e1_file_check_as(P->snaps.hdr, (uint32_t)len, "E1SN", &seq, &fmt) == E1_STORE_OK &&
              fmt == (len == (int)sizeof P->snaps ? E1_SNAP_FMT : 1u);

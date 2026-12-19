@@ -1710,6 +1710,211 @@ static void perf_setup(void)
     e1_perf_init(&pf, &ctl, 12345, 0);
 }
 
+/* Page 0: A = 1000, B = 9000 on knobs 1-5 (14-bit), the morph halfway: 5000. */
+static void morph_setup(void)
+{
+    perf_setup();
+    for (int e = 0; e < 5; e++) {
+        scene.ctl[e].dest[0].type = E1_T_CC14;
+        scene.ctl[e].dest[0].number2 = (uint8_t)(scene.ctl[e].dest[0].number + 32);
+        scene.ctl[e].dest[0].max = E1_VMAX;
+    }
+    e1_ctl_remap(&ctl);
+    e1_perf_remap(&pf);
+    for (int which = 0; which < 2; which++) {
+        for (int e = 0; e < 5; e++)
+            for (int d = 0; d < 2; d++)
+                e1_ctl_set_pos(&ctl, e, d, which ? 9000 : 1000);
+        e1_snap_store(&pf, 0, which);
+    }
+    e1_snap_morph(&pf, 0, 8192);
+    e1_perf_service(&pf, 10);
+}
+
+static uint16_t morph_to(int m)
+{
+    e1_snap_morph(&pf, 0, (uint16_t)m);
+    e1_perf_service(&pf, 11);
+    return ctl.pos[0];
+}
+
+/* A morph moves each knob from where it is toward A or B. */
+static void test_morph_way(void)
+{
+    morph_setup();
+    CHECK(ctl.pos[0] == 5000 && ctl.pos[2] == 5000);
+    /* turned by hand, then one morph step at a time to B: no jump, no stall, B exactly */
+    e1_ctl_set_pos(&ctl, 0, 0, 2000);
+    int prev = 2000, jump = 0, back = 0, off = 0, mid = 0;
+    for (int m = 8193; m <= (int)E1_VMAX; m++) {
+        int v = morph_to(m);
+        jump |= v - prev > 2;
+        back |= v < prev;
+        off |= iabs((int)ctl.pos[2] - (1000 + (8000 * m + 8191) / 16383)) > 1; /* untouched: the A-B line */
+        if (m == (8192 + (int)E1_VMAX) / 2)
+            mid = v;
+        prev = v;
+    }
+    CHECK(!jump && !back && !off && iabs(mid - 5500) <= 2 && prev == 9000);
+    /* at B it's back in step with the morph */
+    CHECK(morph_to(8192) == 5000 && ctl.pos[2] == 5000);
+
+    /* the other way, from past the line: down to A */
+    e1_ctl_set_pos(&ctl, 0, 0, 16000);
+    CHECK(iabs(morph_to(8191) - 16000) <= 2 && iabs(morph_to(4096) - 8500) <= 3 && morph_to(0) == 1000);
+    /* turned at an end: from there too */
+    e1_ctl_set_pos(&ctl, 0, 0, 4000);
+    CHECK(iabs(morph_to(1) - 4000) <= 1 && morph_to((int)E1_VMAX) == 9000);
+    /* turning back half way: toward A from where it is */
+    morph_to(8192);
+    e1_ctl_set_pos(&ctl, 0, 0, 2000);
+    CHECK(iabs(morph_to(12288) - 5500) <= 2 && iabs(morph_to(8192) - 4000) <= 2);
+
+    /* SWAP: each dest on its own */
+    morph_setup();
+    e1_ctl_set_pos(&ctl, 4, 1, 7000);
+    morph_to(8193);
+    CHECK(ctl.pos[8] == 5001 && ctl.pos[9] == 7000);
+    morph_to((int)E1_VMAX);
+    CHECK(ctl.pos[8] == 9000 && ctl.pos[9] == 9000);
+
+    /* Random and a preset move knobs too */
+    morph_setup();
+    e1_rand_fire(&pf, 0);
+    int r = ctl.pos[0];
+    CHECK(r != 5000 && iabs(morph_to(8193) - r) <= 2);
+    for (int i = 0; i < E1_SLOTS; i++)
+        pfile.pos[i] = 12000;
+    e1_preset_apply(&pf, pfile.pos, 0);
+    CHECK(iabs(morph_to(8194) - 12000) <= 2);
+
+    /* a knob that joins the members half way starts from where it is */
+    morph_setup();
+    e1_perf_toggle(&pf, 0, E1_KIND_SNAP);
+    morph_to(10000);
+    e1_perf_toggle(&pf, 0, E1_KIND_SNAP);
+    CHECK(ctl.pos[0] == 5000 && iabs(morph_to(10001) - 5000) <= 2);
+
+    /* two pages morphing in turn (the looper): both stay on their lines */
+    morph_setup();
+    e1_ctl_set_pos(&ctl, 16, 0, 0);
+    e1_snap_store(&pf, 1, 0);
+    e1_ctl_set_pos(&ctl, 16, 0, 10000);
+    e1_snap_store(&pf, 1, 1);
+    off = 0;
+    for (int i = 1; i <= 8000; i++) {
+        e1_snap_morph(&pf, 0, (uint16_t)(8192 + i));
+        e1_snap_morph(&pf, 1, (uint16_t)(E1_VMAX - (unsigned)i));
+        e1_perf_service(&pf, 12);
+        off |= iabs((int)ctl.pos[0] - (1000 + 8000 * (8192 + i) / 16383)) > 1;
+        off |= iabs((int)ctl.pos[32] - (int)(10000 * ((int)E1_VMAX - i) / 16383)) > 1;
+    }
+    CHECK(!off);
+}
+
+/* Whatever moved the knobs, a morph step leaves each between where it was
+ * and the end it goes to, and at A / B exactly on it. */
+static void test_morph_fuzz(void)
+{
+    morph_setup();
+    uint32_t r = 99;
+    int wrong = 0, ends = 0, m = 8192;
+    for (int n = 0; n < 60000; n++) {
+        r = r * 1103515245u + 12345u;
+        uint32_t x = r >> 8;
+        int e = (int)(x >> 4) % 5, d = (int)(x >> 8) & 1, v = (int)((x >> 5) % (E1_VMAX + 1u));
+        switch (x % 23) {
+        case 0: e1_ctl_set_pos(&ctl, e, d, (uint16_t)v); break;
+        case 1: e1_rand_fire(&pf, 0); break;
+        case 2: e1_perf_toggle(&pf, e, E1_KIND_SNAP); break;
+        case 3:
+            if (!(x >> 9 & 15u)) {
+                e1_snap_store(&pf, 0, d);
+                m = e1_snap_pos(&pf, 0);
+            }
+            break;
+        default: {
+            int step = x >> 9 & 1 ? (int)(x >> 10) % 5 - 2 : (int)(x >> 10) % 1201 - 600, m1 = m + step;
+            m1 = m1 < 0 ? 0 : m1 > (int)E1_VMAX ? (int)E1_VMAX : m1;
+            uint16_t was[10];
+            memcpy(was, ctl.pos, sizeof was);
+            morph_to(m1);
+            for (int i = 0; i < 10 && m1 != m; i++) {
+                if (!e1_perf_member(&scene, i / 2, E1_KIND_SNAP)) {
+                    wrong += ctl.pos[i] != was[i];
+                    continue;
+                }
+                int to = pf.snaps.ab[m1 > m][i & 1 && i / 2 != 4 ? i - 1 : i], p = ctl.pos[i];
+                int lo = was[i] < to ? was[i] : to, hi = was[i] < to ? to : was[i];
+                const e1_dest_t *y = &scene.ctl[i / 2].dest[i == 9];
+                int o = e1_pos_to_out(y, (uint16_t)p);
+                wrong += (p < lo - 1 || p > hi + 1) && /* or what it sends is (7-bit) */
+                         (o < e1_pos_to_out(y, (uint16_t)lo) || o > e1_pos_to_out(y, (uint16_t)hi));
+                if (m1 == 0 || m1 == (int)E1_VMAX) {
+                    ends++;
+                    wrong += p != to;
+                }
+            }
+            m = m1;
+        }
+        }
+    }
+    CHECK(wrong == 0 && ends > 100);
+}
+
+/* A host that sends CCs back, two steps late: not a hand, the morph stays on its line. */
+static void test_morph_echo(void)
+{
+    for (int bits14 = 0; bits14 < 2; bits14++) {
+        morph_setup();
+        if (!bits14) {
+            scene.ctl[0].dest[0].type = E1_T_CC7;
+            scene.ctl[0].dest[0].max = 127;
+            e1_ctl_remap(&ctl);
+            e1_perf_remap(&pf);
+        }
+        const e1_dest_t *x = &scene.ctl[0].dest[0];
+        uint8_t st = (uint8_t)(0xB0 | (e1_dest_channel(&scene, 0, 0) & 15));
+        uint16_t late[2] = {e1_pos_to_out(x, 5000), e1_pos_to_out(x, 5000)};
+        int off = 0;
+        for (int m = 8192 + 129; m <= (int)E1_VMAX; m += 129) {
+            uint16_t v = morph_to(m);
+            off |= iabs((int)v - (1000 + (8000 * m + 8191) / 16383)) > 1;
+            uint8_t hi[3] = {st, x->number, (uint8_t)(bits14 ? late[0] >> 7 : late[0])};
+            uint8_t lo[3] = {st, x->number2, (uint8_t)(late[0] & 127)};
+            e1_ctl_midi_in(&ctl, hi, 3);
+            if (bits14)
+                e1_ctl_midi_in(&ctl, lo, 3);
+            late[0] = late[1];
+            late[1] = e1_pos_to_out(x, v);
+        }
+        CHECK(!off);
+        /* but a value of the host's own counts */
+        uint8_t own[3] = {st, x->number, 10};
+        morph_to(8192);
+        e1_ctl_midi_in(&ctl, own, 3);
+        int p = ctl.pos[0];
+        CHECK(p < 1400 && iabs(morph_to(8193) - p) <= 2);
+        morph_to((int)E1_VMAX);
+        morph_to(8192);
+        own[2] = 55; /* where the morph just was, but long after */
+        e1_perf_service(&pf, 1000);
+        e1_ctl_midi_in(&ctl, own, 3);
+        p = ctl.pos[0];
+        e1_snap_morph(&pf, 0, 8193);
+        e1_perf_service(&pf, 1001);
+        CHECK(p > 7000 && iabs((int)ctl.pos[0] - p) <= 2);
+        /* turned by hand, that CC sent back late: still the hand's */
+        morph_setup();
+        morph_to((int)E1_VMAX);
+        e1_ctl_set_pos(&ctl, 0, 0, 6000);
+        own[2] = 46;
+        e1_ctl_midi_in(&ctl, own, 3);
+        p = ctl.pos[0];
+        CHECK(iabs(p - 6000) < 130 && iabs(morph_to((int)E1_VMAX - 1) - p) <= 2);
+    }
+}
+
 static void test_perf(void)
 {
     perf_setup();
@@ -1776,7 +1981,13 @@ static void test_perf(void)
     e1_snap_from(&pf, 1, 0, pfile.pos);
     e1_snap_morph(&pf, 1, 1);
     e1_perf_service(&pf, 71);
-    CHECK(ctl.pos[32] == 4322);
+    CHECK(ctl.pos[32] <= 2); /* from where it is: no jump to the new A */
+    e1_snap_morph(&pf, 1, E1_VMAX);
+    e1_perf_service(&pf, 72);
+    CHECK(ctl.pos[32] == 16000);
+    e1_snap_morph(&pf, 1, 0);
+    e1_perf_service(&pf, 73);
+    CHECK(ctl.pos[32] == 4321);
 
     /* Random: knob 3 out, the specials untouched, 50 % = within a quarter of the range */
     for (int e = 0; e < 14; e++)
@@ -2384,6 +2595,9 @@ int main(void)
     test_loop_limits();
     test_loop_lend();
     test_perf();
+    test_morph_way();
+    test_morph_echo();
+    test_morph_fuzz();
     test_anchor_ramp();
     test_router_perf();
     test_router_looper();

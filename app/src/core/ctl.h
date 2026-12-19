@@ -61,6 +61,7 @@ typedef struct {
     uint16_t link_next[E1_SLOTS];     /* ring of slots sharing a destination; self if none */
     uint32_t dirty[E1_BITWORDS];      /* slot owes a send (if changed) */
     uint32_t force[E1_BITWORDS];      /* ... even if unchanged */
+    uint32_t moved[E1_BITWORDS];      /* slot moved by anything but MIDI feedback; the morph clears it (perf.c) */
     uint8_t fb_hi[E1_SLOTS], fb_lo[E1_SLOTS]; /* CC14 feedback halves */
     e1_accel_t acc[E1_ENCODERS];
     int8_t step_acc[E1_ENCODERS];     /* Steps: encoder steps toward the next state */

@@ -33,7 +33,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 ## Build
 
 - Host tests: `pwsh app/test/run_tests.ps1`
-- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~59 KB, code limit ~88 KB; data + bss 64296 of 65280 B CCM, 984 B left; a `const char *const` name table is relocated data = RAM: use `char [][N]`) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
+- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~63 KB, code limit ~88 KB; data + bss 64664 of 65280 B CCM, 616 B left; a `const char *const` name table is relocated data = RAM: use `char [][N]`) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
 - Renamed from e16ctl (Dec 8): once, in Disk mode, rename the folder `/apps/e16ctl` to `/apps/compagnon` (scenes, presets, A / B, preset names) and delete `/apps/e16ctl.e16app`. Otherwise Compagnon starts on the built-in scene; nothing is lost, the old folder stays.
 
 ## Gestures
@@ -53,7 +53,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 | Shift + hold knob 16 (1 s) | save if needed → leave to the launcher menu (on compagnon; Disk mode is further down, encoder 1). Also: hold 16 in the pages view (its "Exit") |
 | Shift alone 5 s | launcher leave prompt |
 | pages view: tap 15 Prst | presets view: tap = load · hold 1 s = store · Shift tap = back |
-| turn the Snapshot knob | morph A ↔ B (page members) |
+| turn the Snapshot knob | morph A ↔ B (page members), each from where it is toward A or B: a knob turned (or Random, a preset, a host value) since the last step doesn't jump, it is back in step at the end (`perf.c` `morph_apply`; our own CCs sent back by a host are not a move) |
 | hold Snapshot + turn left / right, release | store A / B |
 | tap the Random knob · turn it · hold + turn | random · amount `1–200 %` · glide `0–5 s` |
 | hold a special knob + tap a knob · + hold a knob 1 s | that knob in / out · whole page in / out |

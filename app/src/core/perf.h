@@ -13,10 +13,14 @@
  *
  * Snapshots: each page has A, B (member positions) and a morph position.
  * When the morph position changes and the page has both A and B, every
- * member goes to A + (B - A) * position, sent as a turn. Hand turns of
- * members stay free until the next morph move. A page's Snapshot knob
- * (E1_SP_SNAP): its position is the morph position, read every pass, so
- * the looper can record and play it.
+ * member moves from where it is toward B (position going up) or A (going
+ * down), sent as a turn, and is there when the morph is. A member nothing
+ * else moved is at A + (B - A) * position all the way; one turned by hand
+ * (or by Random, a preset, the host...) doesn't jump back to that: what it
+ * is off by shrinks to 0 at the end. Going the other way starts again from
+ * where the members are. A page's Snapshot knob (E1_SP_SNAP): its position
+ * is the morph position, read every pass, so the looper can record and
+ * play it.
  *
  * Random: each member lands within +- rnd_amt % of half its range from
  * where it is, folded back at the ends; with rnd_glide it ramps there, a
@@ -54,6 +58,19 @@ typedef struct {
     uint32_t t0;
 } e1_ramp_t;
 
+/* The morph's way: one page's members since it last started, turned back
+ * or found one of them moved. Positions come from from[], not from the
+ * last step, so small steps don't add up rounding. */
+typedef struct {
+    int8_t page;                         /* -1: none, the next step starts one */
+    uint8_t up;                          /* toward B */
+    uint16_t m;                          /* the morph position it started at */
+    uint32_t ms;                         /* the last step */
+    uint32_t off;                        /* page slots that weren't on the A-B line there */
+    uint16_t from[E1_PAGE_SLOTS];        /* positions there */
+    uint16_t seen[E1_PAGE_SLOTS];        /* ... and after the last step */
+} e1_way_t;
+
 /* snaps.bin, kept in memory as the file is: header, then the payload.
  * The preset names live here too (format 2): saved with A / B. */
 typedef struct {
@@ -77,6 +94,7 @@ typedef struct {
     e1_snapfile_t snaps;
     uint16_t morph[E1_PAGES];            /* 0 (A) .. E1_VMAX (B) */
     uint16_t applied[E1_PAGES];          /* the morph position last applied */
+    e1_way_t way;
     uint8_t snaps_dirty, edited;
     int8_t g_page;                       /* Random's glide: the page, -1 if none */
     uint32_t rng;

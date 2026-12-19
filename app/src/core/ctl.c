@@ -97,8 +97,10 @@ static void put_pos(e1_ctl_t *c, int slot, uint16_t pos)
 /* Every other slot in slot's ring takes output value out, unsent. */
 static void link_out(e1_ctl_t *c, int slot, uint16_t out)
 {
-    for (int t = c->link_next[slot]; t != slot; t = c->link_next[t])
+    for (int t = c->link_next[slot]; t != slot; t = c->link_next[t]) {
         c->pos[t] = e1_out_to_pos(dest_of(c, t), out);
+        e1_bit_set(c->moved, t);
+    }
 }
 
 /* A position set by hand (turn, push, SysEx): owed, and the rings follow. */
@@ -109,6 +111,7 @@ static uint32_t set_from_hand(e1_ctl_t *c, int ctl, int d, uint16_t pos)
         first = last = ctl * 2 + d;
     for (int s = first; s <= last; s++) {
         c->pos[s] = pos;
+        e1_bit_set(c->moved, s);
         if (slot_active(c, s)) {
             e1_bit_set(c->dirty, s);
             link_out(c, s, e1_pos_to_out(dest_of(c, s), e1_ctl_snap(c->scene, ctl, pos)));
