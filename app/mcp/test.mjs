@@ -40,6 +40,22 @@ S.edit("t", () => editControl(X, S.scene, S.ctl(1, 2), { dest1: { display: "cust
 const x2 = S.scene.ctls[1].dest[0];
 ok(x2.dispLo === -120 && x2.dispHi === 120 && x2.dispDec === 1 && x2.unit === "dB" && x2.display === X.DISP_CUSTOM, "custom display");
 ok((x2.dflags & X.DF_BIPOLAR) && x2.anchor === 64, "bipolar: anchor to the middle");
+/* Live dB: the range in dB, kept as CC values */
+S.edit("t", () => editControl(X, S.scene, S.ctl(12, 1), { dest1: { type: "cc14", cc: 20, liveDb: { min: -36, max: 0, anchor: -12 } } }));
+let v12 = controlView(X, S.scene, S.ctl(12, 1)).dest1;
+ok(v12.display === "livedb" && Math.abs(v12.min - 3067) <= 5 && v12.max === 13926 && v12.anchor === 9011, `liveDb -> CC values (${v12.min} ${v12.max} ${v12.anchor})`);
+ok(v12.liveDb.min === -36 && v12.liveDb.max === 0 && v12.liveDb.anchor === -12, "liveDb read back");
+S.edit("t", () => editControl(X, S.scene, S.ctl(12, 1), { dest1: { liveDb: { min: "-inf" } } }));
+v12 = controlView(X, S.scene, S.ctl(12, 1)).dest1;
+ok(v12.min === 0 && v12.liveDb.min === "-inf" && v12.max === 13926, "liveDb -inf, the rest kept");
+S.edit("t", () => editControl(X, S.scene, S.ctl(12, 1), { dest1: { display: "livedb", min: 6553 } }));
+ok(controlView(X, S.scene, S.ctl(12, 1)).dest1.liveDb.min === -18, "min stays a CC value");
+for (const bad of [{ max: 7 }, { min: -71 }, { anchor: "loud" }])
+  await throws(() => S.edit("bad", () => editControl(X, S.scene, S.ctl(12, 1), { dest1: { liveDb: bad } })), /-70 to 6 dB, or "-inf"/, "liveDb range");
+await throws(() => S.edit("bad", () => editControl(X, S.scene, S.ctl(12, 1), { dest1: { liveDb: { min: -10 }, min: 5 } })), /min: once/, "liveDb.min and min");
+await throws(() => S.edit("bad", () => editControl(X, S.scene, S.ctl(12, 1), { dest1: { liveDb: {}, custom: { to: 1 } } })), /custom or liveDb/, "liveDb and custom");
+await throws(() => S.edit("bad", () => editControl(X, S.scene, S.ctl(12, 1), { dest1: { liveDb: { min: -10 }, display: "raw" } })), /display/, "liveDb and another display");
+S.edit("t", () => editControl(X, S.scene, S.ctl(12, 1), { dest1: { type: "cc7", display: "0-127", min: 0, max: 127, anchor: 0 } }));
 S.edit("t", () => editControl(X, S.scene, S.ctl(1, 3), { special: "random" }));
 ok(controlView(X, S.scene, S.ctl(1, 3)).special === "random" && controlView(X, S.scene, S.ctl(1, 3)).random === undefined, "special knob");
 S.edit("t", () => editControl(X, S.scene, S.ctl(1, 4), { random: false, snapshot: true }));

@@ -367,7 +367,38 @@ int main(int argc, char **argv)
     frame(&v);
     ctl.pos[28] = ctl.pos[29] = 901;              /* 53: "05.5%" */
     frame(&v);
+    v.rmt_kind = 0;
+    e1_dest_t d0 = scene.ctl[0].dest[0], *ld = &scene.ctl[0].dest[0]; /* 54: Live dB, -36 .. 0 dB, halfway */
+    ld->type = E1_T_CC14;
+    ld->display = E1_DISP_LIVEDB;
+    ld->dflags = 0;
+    ld->min = e1_livedb_out(E1_T_CC14, -360);
+    ld->max = e1_livedb_out(E1_T_CC14, 0);
+    ld->anchor = e1_livedb_out(E1_T_CC14, -120);
+    ctl.pos[0] = E1_VMAX / 2 + 1;
+    v.touch_ctl = 0;
+    v.touch_ms = v.now_ms;
+    frame(&v);
+    ld->min = 0;                                  /* 55: ... from -inf, at the bottom */
+    ctl.pos[0] = 0;
+    frame(&v);
+    v.touch_ctl = -1;
+    ms = scene;                                   /* 56: its Min / Max / Anchor in the Edit menu */
+    e1_menu_open(&m, &ms, 0);
+    v.menu = &m;
+    e1_menu_turn(&m, 3, 0);
+    e1_menu_tap(&m);
+    e1_menu_turn(&m, 6, 0);
+    e1_menu_tap(&m);
+    e1_menu_turn(&m, 2, 0);
+    e1_menu_turn(&m, -8, 1);
+    e1_menu_tap(&m);
+    e1_menu_turn(&m, 2, 0);
+    frame(&v);
+    v.menu = 0;
+    *ld = d0;
+    ctl.pos[0] = p0;
     fclose(out);
-    printf("uirender: 54 frames (bipolar knob %d)\n", bip + 1);
+    printf("uirender: 57 frames (bipolar knob %d)\n", bip + 1);
     return 0;
 }

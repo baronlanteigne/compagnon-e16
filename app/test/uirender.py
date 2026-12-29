@@ -28,7 +28,10 @@ NAMES = ["grid", "turned: bipolar (from the scene)", "turned: custom -12.0..+12.
          "bipolar one step up: LED 8", "K1 at 0: none; K2 at the top: all 16", "K1 one step up: LED 0; K2 one down: 15",
          "Steps: K1 5 states at 3 (LEDs 6-8, split bar), K2 2 states on", "Steps: K1 first state, K2 off",
          "edit: knob 3's list, cursor on Colour", "edit: Dest 1, changing Max", "edit: custom display, scrolled",
-         "edit: the label, 4th character turned", "edit: the scene's list"]
+         "edit: the label, 4th character turned", "edit: the scene's list",
+         "morph header at 100.0%", "morph header at 05.5%",
+         "turned: Live dB, -36 .. 0 dB, halfway", "turned: Live dB from -inf, at the bottom",
+         "edit: Live dB, Min / Max / Anchor in dB"]
 S = 4                      # OLED scale
 RING, PITCH = 26, 64       # ring radius, spacing
 

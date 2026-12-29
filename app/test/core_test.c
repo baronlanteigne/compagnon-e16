@@ -782,6 +782,65 @@ static void test_value_text(void)
     CHECK(strcmp(b, "127") == 0);
 }
 
+/* Live dB: the CC sent, as Live's volume fader shows it. The points are
+ * Live's (its M4L.api.dB2Value patch): fader 0-1 -> dB. */
+static void test_livedb(void)
+{
+    static const struct { double fader; int db10; } live[] = {
+        {1.0, 60}, {0.85, 0}, {0.6, -100}, {0.4, -180}, {0.36, -200}, {0.3025, -240}, {0.258, -280},
+        {0.187188, -360}, {0.10375, -480}, {0.034894, -600}, {0.021522, -630},
+    };
+    for (size_t i = 0; i < sizeof live / sizeof live[0]; i++) {
+        int v = e1_livedb(E1_T_CC14, (uint16_t)(live[i].fader * 16383 + 0.5));
+        CHECK(v >= live[i].db10 - 1 && v <= live[i].db10 + 1);
+    }
+    CHECK(e1_livedb(E1_T_CC14, 0) == -700 && e1_livedb(E1_T_CC14, 16383) == 60 && e1_livedb(E1_T_CC14, 13926) == 0);
+    CHECK(e1_livedb(E1_T_CC7, 0) == -700 && e1_livedb(E1_T_CC7, 127) == 60 && e1_livedb(E1_T_CC7, 108) == 0);
+    int up = 1, back = 1;
+    for (int o = 1; o <= 16383; o++)
+        up &= e1_livedb(E1_T_CC14, (uint16_t)o) >= e1_livedb(E1_T_CC14, (uint16_t)(o - 1));
+    CHECK(up);
+    /* dB -> CC: every tenth comes back in 14 bits, every CC in 7 */
+    for (int t = -699; t <= 60; t++)
+        back &= e1_livedb(E1_T_CC14, e1_livedb_out(E1_T_CC14, t)) == t;
+    CHECK(back);
+    for (int o = 0; o <= 127; o++)
+        back &= e1_livedb_out(E1_T_CC7, e1_livedb(E1_T_CC7, (uint16_t)o)) == o;
+    CHECK(back);
+    CHECK(e1_livedb_out(E1_T_CC14, -700) == 0 && e1_livedb_out(E1_T_CC14, -9999) == 0 && e1_livedb_out(E1_T_CC14, 999) == 16383);
+    CHECK(e1_livedb_out(E1_T_CC14, 0) == 13926 && e1_livedb_out(E1_T_CC7, 0) == 108 && e1_livedb_out(E1_T_CC7, 60) == 127);
+
+    /* a knob from -36 to 0 dB: what its CC reads in Live, not its position */
+    char b[E1_VALUE_LEN];
+    e1_dest_t d = {E1_T_CC14, 0, 0, 1, 33, E1_DISP_LIVEDB, 0, 0, 0};
+    d.min = e1_livedb_out(E1_T_CC14, -360);
+    d.max = e1_livedb_out(E1_T_CC14, 0);
+    CHECK(e1_value_text(&d, 0, b) == 7 && strcmp(b, "-36.0dB") == 0);
+    CHECK(e1_value_text(&d, E1_VMAX, b) == 5 && strcmp(b, "0.0dB") == 0);
+    e1_value_text(&d, E1_VMAX / 2 + 1, b); /* fader 0.5186 */
+    CHECK(strcmp(b, "-13.3dB") == 0);
+    d.min = 0; /* the whole fader: -inf only at CC 0 */
+    d.max = 16383;
+    CHECK(e1_value_text(&d, 0, b) == 4 && strcmp(b, "-inf") == 0);
+    e1_value_text(&d, 1, b);
+    CHECK(strcmp(b, "-70.0dB") == 0);
+    d.dflags = E1_DF_BIPOLAR; /* only the ring */
+    e1_value_text(&d, E1_VMAX, b);
+    CHECK(strcmp(b, "+6.0dB") == 0);
+    d.dflags = 0;
+    d.min = 16383; /* upside down */
+    d.max = 0;
+    e1_value_text(&d, 0, b);
+    CHECK(strcmp(b, "+6.0dB") == 0);
+    e1_value_text(&d, E1_VMAX, b);
+    CHECK(strcmp(b, "-inf") == 0);
+    d.type = E1_T_CC7; /* 7 bits: the CC's own value, in steps */
+    d.min = 0;
+    d.max = 127;
+    e1_value_text(&d, e1_out_to_pos(&d, 107), b);
+    CHECK(strcmp(b, "-0.3dB") == 0);
+}
+
 /* A scene with every field away from its default. */
 static void varied_scene(e1_scene_t *s)
 {
@@ -2513,6 +2572,45 @@ static void test_menu(void)
 }
 
 /* Anything the knobs can do keeps the scene valid and the menu sane. */
+/* Display Live dB: Min / Max / Anchor read and turn in dB. */
+static void test_menu_livedb(void)
+{
+    e1_scene_default(&scene);
+    e1_menu_t *m = &menu;
+    e1_dest_t *x = &scene.ctl[2].dest[0];
+    e1_menu_open(m, &scene, 2);
+    m->cur = 3;
+    e1_menu_tap(m);
+    set_row(m, 0, 1, 0); /* CC 14-bit: rows 5 Min, 6 Max, 7 Anchor, 8 Display */
+    CHECK(row_is(m, 5, "Min", "0") && row_is(m, 6, "Max", "16383"));
+    set_row(m, 8, 99, 0); /* the last display */
+    CHECK(x->display == E1_DISP_LIVEDB && row_is(m, 8, "Display", "Live dB") && e1_menu_rows(m) == 11);
+    CHECK(row_is(m, 5, "Min", "-inf") && row_is(m, 6, "Max", "+6.0dB") && x->min == 0 && x->max == 16383);
+    set_row(m, 6, -60, 0); /* 0.1 dB a step */
+    CHECK(x->max == 13926 && row_is(m, 6, "Max", "0.0dB"));
+    set_row(m, 5, 1, 0);
+    CHECK(row_is(m, 5, "Min", "-69.9dB"));
+    set_row(m, 5, -1, 0);
+    CHECK(x->min == 0 && row_is(m, 5, "Min", "-inf"));
+    set_row(m, 5, 34, 1); /* Shift: 1 dB a step */
+    CHECK(x->min == e1_livedb_out(E1_T_CC14, -360) && row_is(m, 5, "Min", "-36.0dB"));
+    set_row(m, 7, 58, 1);
+    CHECK(row_is(m, 7, "Anchor", "-12.0dB"));
+    set_row(m, 6, 99, 1); /* stops at the ends */
+    CHECK(x->max == 16383 && row_is(m, 6, "Max", "+6.0dB"));
+    set_row(m, 5, -99, 1);
+    CHECK(x->min == 0);
+    set_row(m, 0, -1, 0); /* 7 bits: a step is a CC value at least */
+    x->min = 0;
+    x->max = 127; /* no LSB row: 4 Min, 5 Max */
+    set_row(m, 5, -1, 0);
+    CHECK(x->max == 126 && row_is(m, 5, "Max", "+5.7dB"));
+    set_row(m, 5, -18, 0);
+    CHECK(x->max == 108 && row_is(m, 5, "Max", "0.0dB"));
+    set_row(m, 4, 1, 1);
+    CHECK(x->min == 1 && row_is(m, 4, "Min", "-67.2dB"));
+}
+
 static void test_menu_fuzz(void)
 {
     static e1_scene_t s2;
@@ -2570,6 +2668,7 @@ int main(void)
     test_steps();
     test_push_cc();
     test_menu();
+    test_menu_livedb();
     test_menu_fuzz();
     test_turn_cc7();
     test_cc14_order();
@@ -2583,6 +2682,7 @@ int main(void)
     test_router();
     test_uroboros();
     test_value_text();
+    test_livedb();
     test_store();
     test_pack7();
     test_editor();

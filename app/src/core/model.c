@@ -185,6 +185,59 @@ static int custom_text(const e1_dest_t *d, uint16_t pos, char *buf)
     return k;
 }
 
+/* Live's fader (0..1 = 0..16383 here): from 0.4 up, dB = 40 * fader - 34;
+ * below, these points joined by lines, within 0.05 dB of what Live's own
+ * M4L.api.dB2Value patch gives. The editor's codec has the same ones. */
+#define LIVE_BEND 6553
+static const uint16_t live_x[] = {0, 185, 240, 353, 486, 928, 1400, 1907, 2344, 2815, 3197, 3610, 4064, 4573,
+                                  4956, 5388, 5898, 6200, LIVE_BEND};
+static const int8_t live_db[] = {-70, -66, -65, -63, -61, -56, -51, -46, -42, -38, -35, -32, -29, -26,
+                                 -24, -22, -20, -19, -18};
+#define LIVE_CC7 129 /* 16383 / 127 */
+
+int e1_livedb(uint8_t type, uint16_t out)
+{
+    int32_t x = type == E1_T_CC14 ? out : (int32_t)out * LIVE_CC7;
+    if (x >= (int32_t)E1_VMAX)
+        return E1_LIVEDB_MAX;
+    if (x >= LIVE_BEND)
+        return (int)(div_round(400 * x, (int32_t)E1_VMAX) - 340);
+    int i = 0;
+    while (x >= live_x[i + 1])
+        i++;
+    return (int)(10 * live_db[i] + div_round(10 * (live_db[i + 1] - live_db[i]) * (x - live_x[i]),
+                                             live_x[i + 1] - live_x[i]));
+}
+
+uint16_t e1_livedb_out(uint8_t type, int db10)
+{
+    int32_t x;
+    if (db10 <= E1_LIVEDB_MIN)
+        return 0;
+    if (db10 >= E1_LIVEDB_MAX)
+        return e1_type_max(type);
+    if (db10 >= -180) {
+        x = div_round((int32_t)(db10 + 340) * (int32_t)E1_VMAX, 400);
+    } else {
+        int i = 0;
+        while (db10 >= 10 * live_db[i + 1])
+            i++;
+        x = live_x[i] + div_round((int32_t)(db10 - 10 * live_db[i]) * (live_x[i + 1] - live_x[i]),
+                                  10 * (live_db[i + 1] - live_db[i]));
+    }
+    return (uint16_t)(type == E1_T_CC14 ? x : div_round(x, LIVE_CC7));
+}
+
+int e1_livedb_text(uint8_t type, uint16_t out, char *buf)
+{
+    const char *s = out ? "dB" : "-inf";
+    int k = out ? put_fixed(buf, e1_livedb(type, out), 1, 1) : 0;
+    while (*s)
+        buf[k++] = *s++;
+    buf[k] = 0;
+    return k;
+}
+
 int e1_value_text(const e1_dest_t *d, uint16_t pos, char *buf)
 {
     static const int32_t tops[4] = {127, 100, 1000, 9999};
@@ -212,6 +265,8 @@ int e1_value_text(const e1_dest_t *d, uint16_t pos, char *buf)
     }
     case E1_DISP_RAW:
         return put_int(buf, e1_pos_to_out(d, pos), 0);
+    case E1_DISP_LIVEDB:
+        return e1_livedb_text(d->type, e1_pos_to_out(d, pos), buf);
     default:
         return put_int(buf, scale(pos, 127), 0);
     }

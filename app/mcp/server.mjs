@@ -40,6 +40,7 @@ function tool(name, description, inputSchema, fn, annotations = {}, { unlinked =
 const page = z.number().int().min(1).max(12).describe("page 1-12");
 const knob = z.number().int().min(1).max(16).describe("knob 1-16");
 const ports = z.union([z.literal("page"), z.array(z.enum(["usb", "trs1", "trs2", "all"])), z.number().int().min(0).max(7)]);
+const liveDbValue = z.union([z.number().min(-70).max(6), z.literal("-inf")]).optional();
 const dest = z.object({
   type: z.enum(ENUMS.type).optional().describe("off, cc7 (0-127) or cc14 (0-16383, two CCs)"),
   channel: z.union([z.literal("page"), z.number().int().min(1).max(16)]).optional().describe("MIDI channel, or 'page' for the page's"),
@@ -55,6 +56,9 @@ const dest = z.object({
     from: z.number().optional().describe("shown at the bottom"), to: z.number().optional().describe("shown at the top"),
     decimals: z.number().int().min(0).max(3).optional(), unit: z.string().max(3).optional(),
   }).optional().describe("custom display (sets display = custom)"),
+  liveDb: z.object({ min: liveDbValue, max: liveDbValue, anchor: liveDbValue }).optional()
+    .describe("for a knob mapped to an Ableton Live volume fader: min / max / anchor in Live's dB, stored as CC values; " +
+      "the E16 shows Live's dB (sets display = livedb). Use cc14, and leave the mapping's range in Live at full"),
 }).describe("a destination: what the knob sends");
 const label = (n) => z.string().max(n).regex(/^[\x20-\x7e]*$/, "printable ASCII");
 const controlEdit = {

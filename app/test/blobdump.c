@@ -59,7 +59,7 @@ static int values(const char *dir)
     for (int disp = 0; disp < E1_DISP_COUNT; disp++)
         for (int fl = 0; fl < 2; fl++)
             for (int c = 0; c < (disp == E1_DISP_CUSTOM ? 8 : 1); c++)
-                for (int r = 0; r < (disp == E1_DISP_RAW ? 5 : 1); r++)
+                for (int r = 0; r < (disp == E1_DISP_RAW || disp == E1_DISP_LIVEDB ? 5 : 1); r++)
                     for (size_t p = 0; p < sizeof pos / sizeof pos[0]; p++) {
                         memset(&d, 0, sizeof d);
                         d.type = E1_T_CC14;
@@ -84,9 +84,28 @@ static int values(const char *dir)
     return 0;
 }
 
+/* livedb.txt: e1_livedb() over every CC value ("d type out db10"), then
+ * e1_livedb_out() over every tenth of a dB ("o type db10 out"). */
+static int livedb(const char *dir)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/livedb.txt", dir);
+    FILE *f = fopen(path, "w");
+    if (!f)
+        return 1;
+    for (int t = E1_T_CC7; t <= E1_T_CC14; t++) {
+        for (int o = 0; o <= e1_type_max((uint8_t)t); o++)
+            fprintf(f, "d %d %d %d\n", t, o, e1_livedb((uint8_t)t, (uint16_t)o));
+        for (int db = -720; db <= 80; db++)
+            fprintf(f, "o %d %d %d\n", t, db, e1_livedb_out((uint8_t)t, db));
+    }
+    fclose(f);
+    return 0;
+}
+
 static int dump(const char *dir)
 {
-    int bad = 0;
+    int bad = livedb(dir);
     e1_scene_default(&scene);
     e1_store_encode(&scene, blob);
     bad |= put(dir, "default.blob", blob, sizeof blob);

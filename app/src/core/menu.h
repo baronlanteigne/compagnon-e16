@@ -3,7 +3,8 @@
  * Dec 11). Hold a knob + tap Shift: a list for that knob.
  *
  *   knob 1 turn    move the cursor; while changing a value, change it
- *                  (Shift held: 1/16 of its range a step)
+ *                  (Shift held: 1/16 of its range a step; a Live dB
+ *                  dest's Min / Max / Anchor: 0.1 dB, Shift 1 dB)
  *   knob 1 tap     open a sub-list (">"), run an action (Copy, Paste,
  *                  Clear, Learn), or start / end changing a value
  *   Shift tap      back: ends a change or a Learn, then up a level; from

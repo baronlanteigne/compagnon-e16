@@ -274,7 +274,7 @@ globalThis.E1 = (() => {
   const T_OFF = 0, T_CC7 = 1, T_CC14 = 2, T_COUNT = 3;
   const PUSH_NONE = 0, PUSH_SWAP = 1, PUSH_ANCHOR = 2, PUSH_NEXT = 3, PUSH_CC_MOM = 4, PUSH_CC_TOG = 5, PUSH_COUNT = 6;
   const pushIsCc = (p) => p === PUSH_CC_MOM || p === PUSH_CC_TOG; /* the push sends its own CC (pushCc, pushCh, pushPorts) */
-  const DISP_127 = 0, DISP_CUSTOM = 4, DISP_COUNT = 7, ACC_ACC0 = 3, ACC_SCENE = 10, ACC_FINE2 = 11, ACC_FINE1 = 12, ACC_FINE3 = 13,
+  const DISP_127 = 0, DISP_CUSTOM = 4, DISP_LIVEDB = 7, DISP_COUNT = 8, ACC_ACC0 = 3, ACC_SCENE = 10, ACC_FINE2 = 11, ACC_FINE1 = 12, ACC_FINE3 = 13,
     ACC_STEPS = 14, STEPS_MAX = 16, ACC_COUNT = ACC_STEPS + STEPS_MAX - 1, STEP_TURN = 4; /* ACC_STEPS + n - 2: Steps, n states */
   const PORT_USB = 4, PORT_ALL = 7, DF_BIPOLAR = 1, UNIT_LEN = 3, VALUE_LEN = 12;
   /* phase 6 (spec/phase6.md): special knobs, who takes part, Random, the screensaver */
@@ -306,7 +306,7 @@ globalThis.E1 = (() => {
   const NAMES = {
     type: ["Off", "CC 7-bit", "CC 14-bit"],
     push: ["None", "Swap Dest 1 / Dest 2", "Set to anchor", "Next state", "CC momentary", "CC toggle"],
-    display: ["0–127", "0–100", "0–1000", "0–9999", "Custom…", "On / Off", "Raw"],
+    display: ["0–127", "0–100", "0–1000", "0–9999", "Custom…", "On / Off", "Raw", "Live dB (volume fader)"],
     accel: ["Div8", "Div4", "Div2", "Acc0", "Acc1", "Acc2", "Acc3", "LSp2", "LSp4", "LSp6", "Scene", "Fine2", "Fine1", "Fine3",
       ...Array.from({ length: STEPS_MAX - 1 }, (_, i) => `Steps ${i + 2}${i ? "" : " (on / off)"}`)],
     loopMode: ["No Sync", "Free Sync", "Fixed Sync"],
@@ -686,6 +686,39 @@ globalThis.E1 = (() => {
     const a = Math.abs(v), p = 10 ** dec;
     return sign + (dec ? `${Math.floor(a / p)}.${String(a % p).padStart(dec, "0")}` : String(a));
   }
+  /* Live dB: e1_livedb() (CC value -> tenths of a dB, 0 = -inf = -700),
+   * e1_livedb_out(), e1_livedb_text(). Points: Live's fader below 0.4. */
+  const LIVE_X = [0, 185, 240, 353, 486, 928, 1400, 1907, 2344, 2815, 3197, 3610, 4064, 4573, 4956, 5388, 5898, 6200, 6553];
+  const LIVE_DB = [-70, -66, -65, -63, -61, -56, -51, -46, -42, -38, -35, -32, -29, -26, -24, -22, -20, -19, -18];
+  const LIVEDB_MIN = -700, LIVEDB_MAX = 60;
+  function liveDb(type, out) {
+    const x = type === T_CC14 ? out : out * 129;
+    if (x >= 16383) return LIVEDB_MAX;
+    if (x >= 6553) return divRound(400 * x, 16383) - 340;
+    let i = 0;
+    while (x >= LIVE_X[i + 1]) i++;
+    return 10 * LIVE_DB[i] + divRound(10 * (LIVE_DB[i + 1] - LIVE_DB[i]) * (x - LIVE_X[i]), LIVE_X[i + 1] - LIVE_X[i]);
+  }
+  function liveDbOut(type, db10) {
+    if (db10 <= LIVEDB_MIN) return 0;
+    if (db10 >= LIVEDB_MAX) return typeMax(type);
+    let x;
+    if (db10 >= -180) x = divRound((db10 + 340) * 16383, 400);
+    else {
+      let i = 0;
+      while (db10 >= 10 * LIVE_DB[i + 1]) i++;
+      x = LIVE_X[i] + divRound((db10 - 10 * LIVE_DB[i]) * (LIVE_X[i + 1] - LIVE_X[i]), 10 * (LIVE_DB[i + 1] - LIVE_DB[i]));
+    }
+    return type === T_CC14 ? x : divRound(x, 129);
+  }
+  const liveDbText = (type, out) => (out ? fixed(liveDb(type, out), 1, true) + "dB" : "-inf");
+  /* Typed dB -> tenths, clamped to Live's -70 (= -inf) .. +6; null if it isn't one. */
+  function liveDbParse(s) {
+    s = String(s).trim().replace(/\u2212/g, "-").replace(/\s*dB$/i, "");
+    if (/^-(inf|∞)$/i.test(s)) return LIVEDB_MIN;
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+    return Math.max(LIVEDB_MIN, Math.min(LIVEDB_MAX, Math.round(Number(s) * 10))) || 0;
+  }
   function valueText(x, pos) {
     pos = Math.max(0, Math.min(16383, pos));
     const scale = (top) => divRound(pos * top, 16383);
@@ -699,8 +732,8 @@ globalThis.E1 = (() => {
       return fixed(v, Math.min(3, x.dispDec), bip || x.dispLo < 0 || x.dispHi < 0) + (x.unit || "");
     }
     if (x.display === 5) return pos >= 8192 ? "on" : "off";
-    const span = x.max - x.min; /* RAW: e1_pos_to_out() */
-    return String(x.min + divRound(span * pos, 16383));
+    const out = x.min + divRound((x.max - x.min) * pos, 16383); /* e1_pos_to_out() */
+    return x.display === DISP_LIVEDB ? liveDbText(x.type, out) : String(out);
   }
 
   function crc32(p) {
@@ -1042,11 +1075,11 @@ globalThis.E1 = (() => {
     PAGES, ENC, CTLS, LABEL, ABBR, T_OFF, T_CC7, T_CC14, PUSH_NONE, PUSH_SWAP, PUSH_ANCHOR, PUSH_NEXT, PUSH_CC_MOM, PUSH_CC_TOG, pushIsCc, ACC_SCENE, ACC_FINE1, ACC_FINE2, ACC_FINE3, ACC_STEPS, STEPS_MAX, STEP_TURN,
     CF_NO_RANDOM, CF_NO_SNAP, SP_NONE, SP_SNAP, SP_RAND, SSAVER_DEFAULT, SSAVER_MAX, RND_AMT_DEFAULT, RND_AMT_MAX,
     RND_GLIDE_MAX, RAMP_MAX,
-    DISP_CUSTOM, DF_BIPOLAR, UNIT_LEN, LED_DEFAULT, BG_DEFAULT, LOOPER_DEFAULTS, LOOP_LEN_MAX, STIME_MAX,
+    DISP_CUSTOM, DISP_LIVEDB, DF_BIPOLAR, UNIT_LEN, LED_DEFAULT, BG_DEFAULT, LOOPER_DEFAULTS, LOOP_LEN_MAX, STIME_MAX,
     BPM_MIN, BPM_MAX,
     PORT_ALL, FMT, PROTO, BLOB_SIZE, V1_SIZE, V2_SIZE, V5_SIZE, FILE_HDR, CHUNK, CHUNKS, CMD, ERR, ERR_TEXT, NAMES, PALETTE, LED_PALETTE,
     ledRgb, hexRgb, rgbHsv, hsvRgb, HARMONY, LIBRARY, SPREAD, scheme,
-    typeMax, clone, blankDest, defaultScene, sanitize, encode, decode, valueText, crc32, seal, checkFile,
+    typeMax, clone, blankDest, defaultScene, sanitize, encode, decode, valueText, liveDb, liveDbOut, liveDbText, liveDbParse, crc32, seal, checkFile,
     pack7, unpack7, sysex, parse, parseHello, compatible, makeClient, hello, readBlob, writeBlob, stateReq,
     simDevice, fromOxie16,
   };
@@ -1248,6 +1281,14 @@ globalThis.E1 = (() => {
     };
     e.oninput = () => take(false);
     e.onchange = () => take(true);
+    return e;
+  }
+  /* A CC value of dest x typed and shown in Live's dB. */
+  const dbText = (x, key) => X.liveDbText(x.type, x[key]).replace("dB", "");
+  function dbNum(x, key, set) {
+    const e = h("input", { type: "text", spellcheck: "false", autocomplete: "off", value: dbText(x, key), title: "dB, −70 to +6, or -inf" });
+    e.oninput = () => { const v = X.liveDbParse(e.value); if (v !== null) set(X.liveDbOut(x.type, v)); };
+    e.onchange = () => { e.value = dbText(x, key); };
     return e;
   }
   function chk(text, value, set) {
@@ -1539,13 +1580,15 @@ globalThis.E1 = (() => {
         h("div", { class: "hint", style: "margin: -6px 0 9px" },
           "Shown on the E16 while push has switched to Dest 2. Empty = the knob's own label / short label."));
     }
-    const pv = h("div", { class: "preview" }), ancOut = h("div", { class: "hint" });
+    const pv = h("div", { class: "preview" }), ancOut = h("div", { class: "hint" }), liveHint = h("div", { class: "hint" });
     const clash = h("div", { class: "hint warnline" });
     const refresh = () => {
       clash.textContent = ctlChannelClash(x, pg) ? `⚠ CC 102–117 on the control channel (${S.scene.pcChannel}) ` +
         "are looper / preset / snapshot commands: this dest still sends, but never takes feedback." : "";
       clash.hidden = !clash.textContent;
       pv.textContent = `shows ${X.valueText(x, 0)} … ${X.valueText(x, 8192)} … ${X.valueText(x, 16383)}`;
+      liveHint.textContent = `Live's volume fader: −70 … +6 dB, or -inf. Sends CC values ${x.min} … ${x.max}. ` +
+        "In Live, leave the mapping's Min / Max at the full range." + (x.type === X.T_CC14 ? "" : " A 14-bit CC is finer: 7 bits step by 0.3 dB or more.");
       const p = outToPos(x, x.anchor);
       ancOut.textContent = `Anchor = ${X.valueText(x, p)} (${Math.round(p * 100 / 16383)}% of the range). Push “Set to anchor” goes there.`;
     };
@@ -1560,7 +1603,9 @@ globalThis.E1 = (() => {
       changed();
       refresh();
     });
-    const ancIn = num(x.anchor, 0, top, set("anchor"));
+    const inDb = x.display === X.DISP_LIVEDB;
+    const outNum = (key) => (inDb ? dbNum(x, key, set(key)) : num(x[key], 0, top, set(key)));
+    const ancIn = outNum("anchor");
     out.push(
       row(field("Channel", sel([[0, `Page's (${pg.channel})`], ...range(16).map((i) => [i + 1, String(i + 1)])], x.channel, set("channel"))),
         field("Ports", sel(N.ports.map((t, i) => [i, i ? t : `Page's (${N.ports[pg.ports]})`]), x.ports, set("ports")))),
@@ -1577,11 +1622,12 @@ globalThis.E1 = (() => {
     refresh();
     out.push(pv,
       h("div", { class: "hint" }, "Bipolar: the ring fills from its centre (dark at the middle value), 0–127 / 0–100 / … count from the middle (−50 … +50), and the anchor goes to the middle."),
-      row(field("Min", num(x.min, 0, top, set("min"))), field("Max", num(x.max, 0, top, set("max"))),
-        field("Anchor", h("div", { class: "inl" }, ancIn, h("button", { class: "small", title: "Anchor in the middle of Min … Max",
-          onclick: () => { x.anchor = middle(x); ancIn.value = x.anchor; changed(); refresh(); } }, "½")))),
+      row(field(inDb ? "Min (dB)" : "Min", outNum("min")), field(inDb ? "Max (dB)" : "Max", outNum("max")),
+        field(inDb ? "Anchor (dB)" : "Anchor", h("div", { class: "inl" }, ancIn, h("button", { class: "small", title: "Anchor in the middle of Min … Max",
+          onclick: () => { x.anchor = middle(x); ancIn.value = inDb ? dbText(x, "anchor") : x.anchor; changed(); refresh(); } }, "½")))),
       ancOut,
-      h("div", { class: "hint" }, `Output 0–${top}. Min above Max turns it upside down.`));
+      inDb ? liveHint : null,
+      h("div", { class: "hint" }, inDb ? "Min above Max turns it upside down." : `Output 0–${top}. Min above Max turns it upside down.`));
     return out;
   }
 
@@ -1759,6 +1805,19 @@ globalThis.E1 = (() => {
     const set = (what, f) => (v) => bulkApply(`Dest ${d + 1} ${what}`, () => on.forEach((x) => f(x, v)));
     const top = Math.max(...on.map((x) => X.typeMax(x.type)));
     const fit = (x, v) => Math.min(Math.round(v), X.typeMax(x.type));
+    const inDb = on.every((x) => x.display === X.DISP_LIVEDB);
+    const outNum = (key) => {
+      if (!inDb) return mnum(on.map((x) => x[key]), 0, top, set(key, (x, v) => { x[key] = fit(x, v); }));
+      const c = common(on.map((x) => dbText(x, key)));
+      const e = h("input", { type: "text", spellcheck: "false", autocomplete: "off", value: c === undefined ? "" : c,
+        placeholder: c === undefined ? "mixed" : "", title: "dB, −70 to +6, or -inf" });
+      e.onchange = () => {
+        const v = X.liveDbParse(e.value);
+        if (v === null) e.value = c === undefined ? "" : c;
+        else set(key, (x) => { x[key] = X.liveDbOut(x.type, v); })();
+      };
+      return e;
+    };
     out.push(
       row(field("Channel", msel([[0, `Page's (${pg.channel})`], ...range(16).map((i) => [i + 1, String(i + 1)])],
         on.map((x) => x.channel), set("channel", (x, v) => { x.channel = v; }))),
@@ -1770,9 +1829,8 @@ globalThis.E1 = (() => {
       }))), h("div", { class: "field" }, h("label", {}, " "),
         mchk(" Bipolar", on.map((x) => !!(x.dflags & X.DF_BIPOLAR)), set("bipolar", setBipolar)))),
       on.every((x) => x.display === X.DISP_CUSTOM) ? bulkCustom(on, d) : null,
-      row(field("Min", mnum(on.map((x) => x.min), 0, top, set("min", (x, v) => { x.min = fit(x, v); }))),
-        field("Max", mnum(on.map((x) => x.max), 0, top, set("max", (x, v) => { x.max = fit(x, v); }))),
-        field("Anchor", h("div", { class: "inl" }, mnum(on.map((x) => x.anchor), 0, top, set("anchor", (x, v) => { x.anchor = fit(x, v); })),
+      row(field(inDb ? "Min (dB)" : "Min", outNum("min")), field(inDb ? "Max (dB)" : "Max", outNum("max")),
+        field(inDb ? "Anchor (dB)" : "Anchor", h("div", { class: "inl" }, outNum("anchor"),
           h("button", { class: "small", title: "Each anchor in the middle of its Min … Max",
             onclick: set("anchor to the middle", (x) => { x.anchor = middle(x); }) }, "½")))),
       h("div", { class: "hint" }, "Empty “mixed” fields leave each knob's own value; a value typed there goes to all."));

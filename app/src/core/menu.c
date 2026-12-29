@@ -64,7 +64,7 @@ static const char acc_name[][6] = {"div8", "div4", "div2", "acc0", "acc1", "acc2
                                        "lsp2", "lsp4", "lsp6", "scene", "fine2", "fine1", "fine3"};
 static const char ports_name[][7] = {"none", "TRS1", "TRS2", "TRS1+2", "USB", "USB+T1", "USB+T2", "all"};
 static const char type_name[][10] = {"off", "CC 7-bit", "CC 14-bit"};
-static const char disp_name[][7] = {"0-127", "0-100", "0-1000", "0-9999", "custom", "on/off", "raw"};
+static const char disp_name[][8] = {"0-127", "0-100", "0-1000", "0-9999", "custom", "on/off", "raw", "Live dB"};
 static const char push_name[][10] = {"none", "swap", "anchor", "next", "CC mom", "CC toggle"};
 static const char special_name[][9] = {"none", "snapshot", "random"};
 static const char sat_name[][5] = {"", " 75%", " 50%", " 30%"};
@@ -419,6 +419,21 @@ static void set(e1_menu_t *m, int id, int v)
     touched(m);
 }
 
+/* Min / Max / Anchor of a Live dB dest: shown and turned in dB. */
+static int in_db(const e1_menu_t *m, int id)
+{
+    return (id == I_MIN || id == I_MAX || id == I_ANCHOR) && dst(m)->display == E1_DISP_LIVEDB;
+}
+
+/* CC value v, steps x 0.1 dB on (coarse: x 1 dB), at least a CC value each. */
+static int32_t db_step(uint8_t type, int v, int steps, int coarse)
+{
+    int32_t nv = e1_livedb_out(type, e1_livedb(type, (uint16_t)v) + steps * (coarse ? 10 : 1));
+    if (steps > 0 ? nv < v + steps : nv > v + steps)
+        nv = v + steps;
+    return nv;
+}
+
 /* Knob 1 (or Shift + knob 1: 1/16 of the range) on a value. A colour that
  * isn't in the palette ("custom") goes to its first or last entry. */
 static void change(e1_menu_t *m, int id, int steps, int coarse)
@@ -433,7 +448,7 @@ static void change(e1_menu_t *m, int id, int steps, int coarse)
     int32_t step = coarse ? (hi - lo + 1) / 16 : 1;
     if (step < 1)
         step = 1;
-    int32_t nv = v + steps * step;
+    int32_t nv = in_db(m, id) ? db_step(dst(m)->type, v, steps, coarse) : v + steps * step;
     nv = nv < lo ? lo : nv > hi ? hi : nv;
     if (nv != get(m, id))
         set(m, id, (int)nv);
@@ -689,6 +704,10 @@ static void value(const e1_menu_t *m, int id, char *out)
     const e1_dest_t *x = dst(m);
     int v = get(m, id);
     *p = 0;
+    if (in_db(m, id)) {
+        e1_livedb_text(x->type, (uint16_t)v, out);
+        return;
+    }
     switch (id) {
     case I_LABEL: label_text(out, k->label, E1_LABEL_LEN, end); break;
     case I_LABEL2: label_text(out, k->label2[0] ? k->label2 : "(label)", E1_LABEL_LEN, end); break;

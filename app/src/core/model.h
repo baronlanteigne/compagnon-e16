@@ -46,9 +46,10 @@ enum { E1_PUSH_NONE, E1_PUSH_SWAP, E1_PUSH_ANCHOR, E1_PUSH_NEXT, E1_PUSH_CC_MOM,
 
 /* Value display. 127 / 100 / 1000 / 9999 scale the position; CUSTOM shows
  * disp_lo..disp_hi with disp_dec decimals and the unit; RAW is the output
- * value. (Format 1's 4 was "bipolar", now the E1_DF_BIPOLAR flag.) */
+ * value; LIVEDB the output value as Ableton Live's volume fader shows it
+ * (e1_livedb()). (Format 1's 4 was "bipolar", now the E1_DF_BIPOLAR flag.) */
 enum { E1_DISP_127, E1_DISP_100, E1_DISP_1000, E1_DISP_9999, E1_DISP_CUSTOM, E1_DISP_ONOFF,
-       E1_DISP_RAW, E1_DISP_COUNT };
+       E1_DISP_RAW, E1_DISP_LIVEDB, E1_DISP_COUNT };
 
 /* Destination display flags. BIPOLAR: the ring fills from its centre, and
  * the scaled displays count from the middle (0-100 shows -50..+50). */
@@ -198,9 +199,21 @@ uint16_t e1_pos_to_out(const e1_dest_t *d, uint16_t pos);
  * outside min..max clamps to the nearer end; min == max gives 0. */
 uint16_t e1_out_to_pos(const e1_dest_t *d, uint16_t out);
 
+/* Ableton Live's volume fader (a track's or the main one, mapped over its
+ * full range): CC value -> tenths of a dB, -700..60; value 0 is -inf (it
+ * gives -700 too). */
+#define E1_LIVEDB_MIN (-700)
+#define E1_LIVEDB_MAX 60
+int e1_livedb(uint8_t type, uint16_t out);
+/* Tenths of a dB -> the nearest CC value; -70 dB and below: 0, -inf. */
+uint16_t e1_livedb_out(uint8_t type, int db10);
+/* "-inf", "-12.3dB", "+6.0dB" to buf (E1_VALUE_LEN), returns its length. */
+int e1_livedb_text(uint8_t type, uint16_t out, char *buf);
+
 /* The value as the display mode shows it: 127 / 100 / 1000 / 9999 scale
  * the position (signed around the middle when bipolar: -64..+63 for 127);
- * CUSTOM disp_lo..disp_hi plus unit; ONOFF "off"/"on"; RAW output units.
+ * CUSTOM disp_lo..disp_hi plus unit; ONOFF "off"/"on"; RAW output units;
+ * LIVEDB e1_livedb_text() of the output value.
  * Writes a NUL-terminated string (< E1_VALUE_LEN bytes) to buf, returns
  * its length. */
 int e1_value_text(const e1_dest_t *d, uint16_t pos, char *buf);

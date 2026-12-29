@@ -206,6 +206,24 @@ for (const line of readFileSync(path.join(dir, "values.txt"), "utf8").split(/\r?
 }
 check(vn > 300 && vbad === 0, `value text == C's (${vn} cases, ${vbad} differ)`);
 
+// ---- Live dB, against e1_livedb() / e1_livedb_out() ----
+{
+  let n = 0, bad = 0;
+  for (const line of readFileSync(path.join(dir, "livedb.txt"), "utf8").split(/\r?\n/)) {
+    if (!line) continue;
+    const [k, ...r] = line.split(" "), [type, a, want] = r.map(Number);
+    const got = k === "d" ? X.liveDb(type, a) : X.liveDbOut(type, a);
+    n++;
+    if (got !== want && bad++ < 5) console.log(`  live dB ${line}: JS ${got}`);
+  }
+  check(n === 128 + 16384 + 2 * 801 && bad === 0, `Live dB == C's (${n} cases, ${bad} differ)`);
+  check(X.liveDbText(X.T_CC14, 0) === "-inf" && X.liveDbText(X.T_CC14, 13926) === "0.0dB", "Live dB text");
+  const p = X.liveDbParse;
+  check(p("-36") === -360 && p(" -13.26 dB") === -133 && p("0") === 0 && p("+6dB") === 60 && p("99") === 60, "dB typed");
+  check(p("-inf") === -700 && p("-INF dB") === -700 && p("\u2212inf") === -700 && p("\u221236") === -360 && p("-80") === -700, "-inf typed");
+  check(p("") === null && p("abc") === null && p("inf") === null && p("-") === null, "not a dB value");
+}
+
 // ---- colour schemes (editor only) ----
 {
   const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);

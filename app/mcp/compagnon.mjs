@@ -31,7 +31,7 @@ export function loadE1(file = EDITOR) {
 const TYPES = ["off", "cc7", "cc14"];
 const PUSHES = ["none", "swap", "anchor", "next", "cc_momentary", "cc_toggle"];
 const SPECIALS = ["none", "snapshot", "random"];
-const DISPLAYS = ["0-127", "0-100", "0-1000", "0-9999", "custom", "onoff", "raw"];
+const DISPLAYS = ["0-127", "0-100", "0-1000", "0-9999", "custom", "onoff", "raw", "livedb"];
 const ACCELS = ["div8", "div4", "div2", "acc0", "acc1", "acc2", "acc3", "lsp2", "lsp4", "lsp6", "scene", "fine2", "fine1", "fine3",
   ...Array.from({ length: 15 }, (_, i) => `steps${i + 2}`)];
 export const ENUMS = { type: TYPES, push: PUSHES, special: SPECIALS, display: DISPLAYS, accel: ACCELS };
@@ -90,6 +90,8 @@ export function destView(X, x) {
     const f = 10 ** x.dispDec;
     v.custom = { from: x.dispLo / f, to: x.dispHi / f, decimals: x.dispDec, unit: x.unit };
   }
+  if (x.display === X.DISP_LIVEDB)
+    v.liveDb = Object.fromEntries(["min", "max", "anchor"].map((k) => [k, x[k] ? X.liveDb(x.type, x[k]) / 10 : "-inf"]));
   return v;
 }
 
@@ -193,9 +195,22 @@ function editDest(X, x, f, e, what) {
     if (c.unit !== undefined) x.unit = ascii(c.unit, X.UNIT_LEN, what + ".custom.unit");
     x.display = X.DISP_CUSTOM;
   }
+  if (f.liveDb !== undefined) { /* dB -> CC values */
+    if (f.custom !== undefined) throw new Error(`${what}: custom or liveDb, not both`);
+    if (f.display !== undefined && x.display !== X.DISP_LIVEDB) throw new Error(`${what}.display: liveDb sets it to livedb`);
+    for (const k of ["min", "max", "anchor"]) {
+      const db = f.liveDb[k];
+      if (db === undefined) continue;
+      if (f[k] !== undefined) throw new Error(`${what}.${k}: once, as a CC value or in liveDb`);
+      if (db !== "-inf" && !(Number.isFinite(db) && db >= -70 && db <= 6))
+        throw new Error(`${what}.liveDb.${k}: ${db} isn't -70 to 6 dB, or "-inf"`);
+      x[k] = db === "-inf" ? 0 : X.liveDbOut(x.type, Math.round(db * 10));
+    }
+    x.display = X.DISP_LIVEDB;
+  }
   if (f.bipolar !== undefined) {
     x.dflags = f.bipolar ? x.dflags | X.DF_BIPOLAR : x.dflags & ~X.DF_BIPOLAR;
-    if (f.bipolar && f.anchor === undefined) x.anchor = Math.floor((x.min + x.max + 1) / 2);
+    if (f.bipolar && f.anchor === undefined && f.liveDb?.anchor === undefined) x.anchor = Math.floor((x.min + x.max + 1) / 2);
   }
   if (x.type === X.T_CC14 && x.number === x.number2)
     throw new Error(`${what}: a 14-bit CC needs two different CCs (cc ${x.number}, cc2 ${x.number2})`);

@@ -8,7 +8,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 
 | Path | What |
 | --- | --- |
-| `src/core/model.*` | scene → 12 pages → 16 controls; 2 dests (CC7 / CC14, MSB + LSB CC stored separately), push, RGB, 10-char label; mapping + value text (0–127/100/1000/9999, Custom lo–hi + decimals + 3-char unit, On/Off, Raw; Bipolar flag) |
+| `src/core/model.*` | scene → 12 pages → 16 controls; 2 dests (CC7 / CC14, MSB + LSB CC stored separately), push, RGB, 10-char label; mapping + value text (0–127/100/1000/9999, Custom lo–hi + decimals + 3-char unit, On/Off, Raw, Live dB; Bipolar flag) |
 | `src/core/accel.*` | stock encoder modes Div8/4/2, Acc0–3, LSp2/4/6, plus **Fine1/2/3** (values 12 / 11 / 13, after Scene; 11 = the first Fine: slow = one output value of the finest dest a step, full 14-bit; spun = up to 1/51, 1/25, 1/16 of the range a step; `ctl.c` snaps to that dest's grid); accel + Fine curves = first guess, tune on the device; **Steps 2–16** (values 14–28, knobs only, not special knobs): `model.c` `e1_ctl_steps` / `e1_step_of` / `e1_step_pos` — n equal zones of the position, state i sends i/(n−1) of min..max; `out.c` / links send the snapped value (`e1_ctl_snap`), so morph / Random / looper / remote land on states; turning = `E1_STEP_TURN` (4) encoder steps a state; ring = the state's 16/n segment, OLED bar split in n |
 | `src/core/ctl.*` | positions, turn, push (swap / anchor), linked dests (same type + ch + CC, any page), MIDI feedback (never echoed), PC page select, Auto Transmit |
 | `src/core/out.*` | MIDI out after Swell: latest value only, dedupe, TRS 2000 / USB 20000 B/s, round-robin, CC14 byte order |
@@ -33,7 +33,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 ## Build
 
 - Host tests: `pwsh app/test/run_tests.ps1`
-- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~63 KB, code limit ~88 KB; data + bss 64664 of 65280 B CCM, 616 B left; a `const char *const` name table is relocated data = RAM: use `char [][N]`) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
+- Device: `pwsh app/build.ps1` → `app/build/compagnon.e16app` (~64 KB, code limit ~88 KB; data + bss 64680 of 65280 B CCM, 600 B left; a `const char *const` name table is relocated data = RAM: use `char [][N]`) → copy to `/apps/` in Disk mode. Needs `winget install Arm.ArmGnuToolchain Ninja-build.Ninja` (12.2.MPACBTI-Rel1, 1.13.2 used)
 - Renamed from e16ctl (Dec 8): once, in Disk mode, rename the folder `/apps/e16ctl` to `/apps/compagnon` (scenes, presets, A / B, preset names) and delete `/apps/e16ctl.e16app`. Otherwise Compagnon starts on the built-in scene; nothing is lost, the old folder stays.
 
 ## Gestures
@@ -68,6 +68,7 @@ Native launcher app per `spec/E16 custom firmware - spec v0.md`; corrections in 
 - Files: **Save scene file** = `.e16scene` (same format as `scene00a.bin`); Open takes either. **Import .oxie16** = stock scene, same mapping as `tools/oxie16_to_c.py`.
 - Scene: **LED brightness** `1–100` (lit = 85·(p/100)², def `75`) · **Background** `0–100` (% of lit, perceptual, def `29`; `0` = unlit LEDs off).
 - Rings: all 16 LEDs; none lit only at the range's bottom (in output units), all 16 only at its top, 1–15 between. Dest: **Bipolar** = ring + bar fill from the centre (ring dark exactly at `(min+max+1)/2`: 64 / 8192, a half lit only at the ends), scaled displays count from the middle (`−64…+63`, `−50…+50`). **Custom…** = shows From→To (`−32768…32767` ÷ 10^decimals), `0–3` decimals, 3-char unit.
+- **Live dB** (display 7, no format change; older firmware reads it as 0–127): for a knob mapped to an Ableton Live volume fader. Shows the CC value sent as Live shows it: `value / max` = the fader, from `0.4` up `dB = 40 × fader − 34` (`0.85` = 0 dB, `1` = +6), below it 19 points within 0.05 dB of Live's own `M4L.api.dB2Value` patch, CC 0 = `-inf`. `e1_livedb()` / `e1_livedb_out()` (tenths of a dB), the same in the editor's codec (`liveDb`, `liveDbOut`; every value compared by the codec test). Min / Max / Anchor stay CC values, typed in dB in the editor, `liveDb: {min, max, anchor}` over MCP, and turned in dB in the Edit menu (0.1 dB a step, Shift 1 dB, at least one CC value). In Live the mapping keeps its full range. Sends have another range: not covered.
 - 14-bit CC: MIDI standard, MSB on CC n, LSB on n + 32, always MSB first (the byte-order setting is gone).
 - Dest 2 has its own label (shown while a swap knob is on Dest 2). Bipolar on → anchor to the middle.
 - Knob **Short (grid)**: optional 5-char OLED grid label (format 5, blob bytes 75–79); empty = the label's first 5. The full label still shows big while turning. .oxie16 import fills it from stock's `abbr` when that differs (`cutoff` → `cut`).
