@@ -110,7 +110,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 
 #center { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: auto; padding: 0 6px;
   scrollbar-width: thin; scrollbar-color: var(--edge2) transparent; }
-#tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+#tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; } /* as the E16's pages view: knobs 1-12 */
 .tab { text-align: left; padding: 5px 8px; font-family: var(--mono); font-size: 12px; white-space: pre; overflow: hidden; text-overflow: ellipsis;
   background: var(--panel); box-shadow: none; }
 .tab b { color: var(--muted); font-weight: 400; margin-right: 4px; }
@@ -120,7 +120,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* the grid fills the middle: cells stretch to the free height, rings and text grow with the cell */
 #grid { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(min-content, 1fr); gap: 8px;
   container-type: inline-size; }
-.cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 10px 6px 8px; border-radius: 10px;
+.cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 5px 6px 4px; border-radius: 10px;
   background: var(--panel); border-color: var(--edge); box-shadow: none; min-width: 0; text-align: center; user-select: none; }
 .cell:hover:not(:disabled) { background: oklch(21% 0.007 70); }
 .cell.sel { border-color: var(--acc); background: var(--acc-dim); box-shadow: 0 0 0 1px var(--acc); }
@@ -246,11 +246,8 @@ footer .keys { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
     <div id="tabs"></div>
     <div id="grid"></div>
     <div class="gridbar">
-      <button id="copyKnob">Copy knob</button>
-      <button id="pasteKnob" disabled>Paste knob</button>
-      <span class="sep"></span>
-      <button id="copyPage">Copy page</button>
-      <button id="pastePage" disabled>Paste page</button>
+      <button id="copyKnob" title="The selected knobs (Ctrl+C)">Copy knob</button>
+      <button id="pasteKnob" title="Several knobs selected: onto each, in order. One selected: from there on (Ctrl+V)" disabled>Paste knob</button>
       <span class="spacer"></span>
       <label class="check muted"><input type="checkbox" id="follow"> Follow the E16's page</label>
     </div>
@@ -260,7 +257,7 @@ footer .keys { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 </main>
 <footer>
   <ul id="log"></ul>
-  <div class="keys">Arrows: knob · PgUp/PgDn: page · Ctrl/Shift+click, Ctrl+A: several knobs (Esc: one)<br>Ctrl+C / Ctrl+V: copy / paste knob (onto all selected) · Ctrl+Z: undo bulk edit / paste</div>
+  <div class="keys">Arrows: knob · PgUp/PgDn: page · Ctrl/Shift+click, Ctrl+A: several knobs (Esc: one)<br>Ctrl+C / Ctrl+V: copy / paste the selected knobs · Ctrl+Z: undo bulk edit / paste</div>
 </footer>
 
 <script id="e1-codec">
@@ -402,6 +399,18 @@ globalThis.E1 = (() => {
     ["Down: one per row", (e) => e >> 2],
     ["Diagonal", (e) => (e % 4) + (e >> 2)],
   ];
+
+  /* Pasting knobs: from = the positions copied, to = the ones selected (both
+   * in order) -> [[position, index in from], ...]. Several selected: one
+   * each in order, from repeating. One selected: the copied layout from
+   * there on; a run just goes on (it wraps rows), any other shape is cut at
+   * the grid's edges. */
+  function pasteSpots(from, to) {
+    if (from.length === 1 || to.length > 1) return to.map((e, i) => [e, i % from.length]);
+    const a = from[0], b = to[0], run = from[from.length - 1] - a === from.length - 1;
+    return from.map((e, i) => [e - a + b, i])
+      .filter(([e, i]) => e < ENC && (run || e % 4 - b % 4 === from[i] % 4 - a % 4));
+  }
 
   function mixHue(a, b, f, long) {
     let d = ((((b - a) % 360) + 540) % 360) - 180; /* the short way, -180..180 */
@@ -1078,7 +1087,7 @@ globalThis.E1 = (() => {
     DISP_CUSTOM, DISP_LIVEDB, DF_BIPOLAR, UNIT_LEN, LED_DEFAULT, BG_DEFAULT, LOOPER_DEFAULTS, LOOP_LEN_MAX, STIME_MAX,
     BPM_MIN, BPM_MAX,
     PORT_ALL, FMT, PROTO, BLOB_SIZE, V1_SIZE, V2_SIZE, V5_SIZE, FILE_HDR, CHUNK, CHUNKS, CMD, ERR, ERR_TEXT, NAMES, PALETTE, LED_PALETTE,
-    ledRgb, hexRgb, rgbHsv, hsvRgb, HARMONY, LIBRARY, SPREAD, scheme,
+    ledRgb, hexRgb, rgbHsv, hsvRgb, HARMONY, LIBRARY, SPREAD, scheme, pasteSpots,
     typeMax, clone, blankDest, defaultScene, sanitize, encode, decode, valueText, liveDb, liveDbOut, liveDbText, liveDbParse, crc32, seal, checkFile,
     pack7, unpack7, sysex, parse, parseHello, compatible, makeClient, hello, readBlob, writeBlob, stateReq,
     simDevice, fromOxie16,
@@ -1226,8 +1235,6 @@ globalThis.E1 = (() => {
     $("readBtn").disabled = !live || S.busy;
     $("sendBtn").disabled = !live || S.busy;
     $("revertBtn").disabled = !S.base || S.busy || !dirty();
-    $("pasteKnob").disabled = !S.clip;
-    $("pastePage").disabled = !S.pageClip;
     linkStatusSoon();
   }
   function updateDirty() {
@@ -1363,6 +1370,10 @@ globalThis.E1 = (() => {
         "An ouroboros on the OLED, the rings dark, after this long untouched (1–60); 0 = off. Any knob or Shift wakes it.")),
       sect("looper", "Looper", ...looperFields(s)),
       sect("page", `Page ${S.page + 1}`,
+      h("div", { class: "inl", style: "margin-bottom: 4px" },
+        h("button", { onclick: copyPage }, "Copy page"),
+        h("button", { onclick: pastePage, disabled: !S.pageClip }, "Paste page")),
+      h("div", { class: "hint", style: "margin-bottom: 9px" }, "The settings below and the page's 16 knobs."),
       field("Title", txt(pg.title, (v) => { pg.title = v; changed(); })),
       row(field("Channel", sel(chOpts, pg.channel, (v) => { pg.channel = v; changed(); renderControl(); })),
         field("Ports", sel(N.ports.map((t, i) => [i, t]), pg.ports, (v) => { pg.ports = v; changed(); renderControl(); }))),
@@ -1471,6 +1482,7 @@ globalThis.E1 = (() => {
   }
   function renderGrid() {
     linkStatusSoon(); /* the page and knob shown */
+    clipButtons();
     const pg = S.scene.pages[S.page], bulk = multi();
     $("grid").replaceChildren(...range(X.ENC).map((e) => {
       const k = S.scene.ctls[S.page * X.ENC + e], sp = k.special;
@@ -2073,18 +2085,43 @@ globalThis.E1 = (() => {
   function setPage(p) { S.page = (p + X.PAGES) % X.PAGES; renderScene(); renderTabs(); renderGrid(); renderControl(); }
 
   /* ---- copy / paste ---- */
-  function copyKnob() { S.clip = X.clone(S.scene.ctls[ci()]); log(`copied page ${S.page + 1} knob ${S.sel + 1}`); updateButtons(); }
-  function pasteKnob() { /* onto every selected knob */
+  /* S.clip: the copied knobs, [{ e, k }] in order (e = the position it had) */
+  const knobs = (n) => (n === 1 ? "knob" : `${n} knobs`);
+  function clipButtons() {
+    const n = S.clip ? S.clip.length : 0;
+    $("copyKnob").textContent = "Copy " + knobs(S.multi.size);
+    $("pasteKnob").textContent = "Paste " + knobs(n || 1);
+    $("pasteKnob").disabled = !n;
+  }
+  const picked = () => [...S.multi].sort((a, b) => a - b);
+  function copyKnobs() {
+    S.clip = picked().map((e) => ({ e, k: X.clone(S.scene.ctls[S.page * X.ENC + e]) }));
+    log(`copied page ${S.page + 1} ${S.clip.length === 1 ? "knob" : "knobs"} ${S.clip.map(({ e }) => e + 1).join(", ")}`);
+    clipButtons();
+  }
+  function pasteKnobs() {
     if (!S.clip) return;
-    pushUndo("paste knob");
-    for (const e of S.multi) S.scene.ctls[S.page * X.ENC + e] = X.clone(S.clip);
+    const spots = X.pasteSpots(S.clip.map(({ e }) => e), picked()), p0 = S.page * X.ENC;
+    pushUndo("paste " + knobs(spots.length));
+    for (const [e, i] of spots) S.scene.ctls[p0 + e] = X.clone(S.clip[i].k);
+    /* still one Snapshot / Random knob a page: the first one pasted */
+    for (const [e] of spots.slice().reverse()) {
+      const k = S.scene.ctls[p0 + e];
+      if (k.special) setSpecial(k, k.special);
+    }
+    if (S.clip.length > 1) {
+      const done = new Set(spots.map(([, i]) => i)).size;
+      log(`pasted onto page ${S.page + 1} knobs ${spots.map(([e]) => e + 1).join(", ")}` +
+        (done < S.clip.length ? ` (${done} of the ${S.clip.length} copied)` : ""));
+      S.multi = new Set(spots.map(([e]) => e)); /* what landed stays selected */
+    }
     changed(); renderControl();
   }
   function copyPage() {
     const a = S.page * X.ENC;
     S.pageClip = { page: X.clone(S.scene.pages[S.page]), ctls: X.clone(S.scene.ctls.slice(a, a + X.ENC)) };
     log(`copied page ${S.page + 1}`);
-    updateButtons();
+    renderScene(); /* its Paste page */
   }
   function pastePage() {
     if (!S.pageClip) return;
@@ -2094,10 +2131,8 @@ globalThis.E1 = (() => {
     X.clone(S.pageClip.ctls).forEach((k, i) => { S.scene.ctls[a + i] = k; });
     renderAll(); saveDraft();
   }
-  $("copyKnob").onclick = copyKnob;
-  $("pasteKnob").onclick = pasteKnob;
-  $("copyPage").onclick = copyPage;
-  $("pastePage").onclick = pastePage;
+  $("copyKnob").onclick = copyKnobs;
+  $("pasteKnob").onclick = pasteKnobs;
   $("follow").checked = S.follow;
   $("follow").onchange = () => { S.follow = $("follow").checked; ls.set("follow", S.follow ? "1" : "0"); };
 
@@ -2107,8 +2142,8 @@ globalThis.E1 = (() => {
     if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
     const mod = ev.ctrlKey || ev.metaKey;
     const textPicked = !window.getSelection().isCollapsed;
-    if (mod && ev.key === "c" && !textPicked) { copyKnob(); ev.preventDefault(); return; }
-    if (mod && ev.key === "v") { pasteKnob(); ev.preventDefault(); return; }
+    if (mod && ev.key === "c" && !textPicked) { copyKnobs(); ev.preventDefault(); return; }
+    if (mod && ev.key === "v") { pasteKnobs(); ev.preventDefault(); return; }
     if (mod && ev.key === "a") { selectAll(); ev.preventDefault(); return; }
     if (mod && ev.key === "z") { undo(); ev.preventDefault(); return; }
     if (mod || ev.altKey) return;

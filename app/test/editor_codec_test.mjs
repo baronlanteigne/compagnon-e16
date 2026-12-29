@@ -224,6 +224,26 @@ check(vn > 300 && vbad === 0, `value text == C's (${vn} cases, ${vbad} differ)`)
   check(p("") === null && p("abc") === null && p("inf") === null && p("-") === null, "not a dB value");
 }
 
+// ---- pasting knobs (editor only): copied positions + selection -> [to, which copied one] ----
+{
+  const spots = (from, to) => X.pasteSpots(from.map((n) => n - 1), to.map((n) => n - 1)).map(([e, i]) => `${from[i]}>${e + 1}`).join(" ");
+  const eq = (from, to, want, what) => { const got = spots(from, to); check(got === want, `paste ${what}: ${got}`); };
+  eq([3], [5], "3>5", "one onto one");
+  eq([3], [1, 2, 9], "3>1 3>2 3>9", "one onto all selected");
+  eq([1, 2, 3], [1, 2, 3], "1>1 2>2 3>3", "the same positions (another page)");
+  eq([1, 5, 9, 13], [1, 2, 3, 4], "1>1 5>2 9>3 13>4", "a column onto a row, in reading order");
+  eq([1, 2], [5, 6, 7, 8, 9], "1>5 2>6 1>7 2>8 1>9", "fewer copied than selected: repeats");
+  eq([1, 2, 3, 4], [9, 10], "1>9 2>10", "only the selected ones change");
+  eq([1, 2, 3, 4, 5, 6, 7, 8], [9], "1>9 2>10 3>11 4>12 5>13 6>14 7>15 8>16", "a run onto one: goes on from there");
+  eq([3, 4, 5, 6], [7], "3>7 4>8 5>9 6>10", "a run wraps rows");
+  eq([1, 2, 3, 4], [15], "1>15 2>16", "a run stops at knob 16");
+  eq([1, 5, 9, 13], [2], "1>2 5>6 9>10 13>14", "a column onto one: the next column");
+  eq([1, 2, 5, 6], [3], "1>3 2>4 5>7 6>8", "a block keeps its shape");
+  eq([1, 2, 5, 6], [4], "1>4 5>8", "a block past the right edge is cut, not wrapped");
+  eq([3, 6], [9], "3>9", "a shape past the left edge is cut");
+  eq([1, 2, 5, 6], [13], "1>13 2>14", "a block past the bottom is cut");
+}
+
 // ---- colour schemes (editor only) ----
 {
   const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
